@@ -24,6 +24,10 @@ impl World {
         self.chunks.len()
     }
 
+    pub fn chunk_positions(&self) -> impl Iterator<Item = ChunkPos> + '_ {
+        self.chunks.keys().copied()
+    }
+
     #[must_use]
     pub fn get_chunk(&self, position: ChunkPos) -> Option<&Chunk> {
         self.chunks.get(&position)

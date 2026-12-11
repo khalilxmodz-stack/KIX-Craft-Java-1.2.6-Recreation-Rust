@@ -1,7 +1,7 @@
 //! Core data structures and compatibility formats for the KIX Craft Alpha 1.2.6 recreation.
 //!
-//! The crate builds on legacy world storage, a texture pipeline, CPU mesh generation, and
-//! camera visibility mathematics. The Android graphics backend is the next integration layer.
+//! The crate includes legacy storage, deterministic terrain generation, CPU chunk meshing,
+//! camera visibility mathematics, and JNI entry points for Android.
 
 #![forbid(unsafe_code)]
 
@@ -9,12 +9,14 @@ pub mod block;
 pub mod camera;
 pub mod chunk;
 pub mod coordinates;
+pub mod jni_bridge;
 pub mod mesh;
 pub mod nbt;
 pub mod nibble;
 pub mod storage;
 pub mod texture;
 pub mod world;
+pub mod worldgen;
 
 pub use block::BlockId;
 pub use camera::{Aabb, Camera, CameraError, Frustum, Mat4, Vec3};
@@ -26,6 +28,7 @@ pub use nibble::{NibbleArray, NibbleArrayError, NIBBLE_ARRAY_LENGTH, NIBBLE_COUN
 pub use storage::{LegacyWorldStore, StorageError, StoredChunk, WorldMetadata};
 pub use texture::{DecodedTexture, TextureAtlas, TextureCatalog, TextureError, TextureRegion};
 pub use world::World;
+pub use worldgen::WorldGenerator;
 
 /// Target game version used for compatibility work.
 pub const GAME_VERSION: &str = "Minecraft Java Alpha v1.2.6";
