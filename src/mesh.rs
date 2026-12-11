@@ -81,9 +81,20 @@ pub struct BlockTextureMap {
 impl BlockTextureMap {
     #[must_use]
     pub fn new(fallback_tile: u32) -> Self {
+        let mut occludes = BTreeMap::new();
+        for block in [
+            BlockId::WATER_FLOWING,
+            BlockId::WATER_STILL,
+            BlockId::LAVA_FLOWING,
+            BlockId::LAVA_STILL,
+            BlockId::GLASS,
+        ] {
+            occludes.insert(block.raw(), false);
+        }
+
         Self {
             tiles: BTreeMap::new(),
-            occludes: BTreeMap::new(),
+            occludes,
             fallback_tile,
         }
     }
@@ -265,7 +276,14 @@ fn is_face_visible(
         || (neighbour_block != block && !texture_map.occludes_faces(neighbour_block))
 }
 
-fn append_face(mesh: &mut ChunkMesh, x: i32, y: i32, z: i32, face: BlockFace, region: TextureRegion) {
+fn append_face(
+    mesh: &mut ChunkMesh,
+    x: i32,
+    y: i32,
+    z: i32,
+    face: BlockFace,
+    region: TextureRegion,
+) {
     let corners = face.corners(x, y, z);
     let uv = [
         [region.u_min, region.v_min],
@@ -359,7 +377,10 @@ mod tests {
         let top_region = atlas.tile_uv(5).expect("top tile exists");
         let bottom_region = atlas.tile_uv(6).expect("bottom tile exists");
         assert_eq!(mesh.vertices[0].uv, [top_region.u_min, top_region.v_min]);
-        assert_eq!(mesh.vertices[6].uv, [bottom_region.u_min, bottom_region.v_min]);
+        assert_eq!(
+            mesh.vertices[6].uv,
+            [bottom_region.u_min, bottom_region.v_min]
+        );
     }
 
     #[test]
@@ -377,8 +398,6 @@ mod tests {
             LocalBlockPos::new(5, 20, 7).expect("valid local coordinate"),
             BlockId::STONE,
         );
-        textures.set_occludes(water, false);
-
         let mesh = build_chunk_mesh(ChunkPos::new(0, 0), &chunk, &atlas, &textures)
             .expect("mixed transparent mesh builds");
 
