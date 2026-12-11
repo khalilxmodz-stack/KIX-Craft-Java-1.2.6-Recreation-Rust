@@ -664,10 +664,7 @@ mod player_tag_tests {
         previous.insert("Inventory".to_owned(), Tag::ByteArray(vec![1, 2, 3]));
         previous.insert("Health".to_owned(), Tag::Short(18));
 
-        let updated = player_tags(
-            &PlayerPhysics::new(2.5, 70.0, -3.5),
-            Some(&previous),
-        );
+        let updated = player_tags(&PlayerPhysics::new(2.5, 70.0, -3.5), Some(&previous));
 
         assert_eq!(updated.get("Inventory"), previous.get("Inventory"));
         assert_eq!(updated.get("Health"), previous.get("Health"));
