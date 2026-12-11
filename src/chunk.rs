@@ -106,8 +106,7 @@ impl Chunk {
 
     #[must_use]
     const fn index(local: LocalBlockPos) -> usize {
-        (local.x() as usize * CHUNK_SIZE + local.z() as usize) * WORLD_HEIGHT
-            + local.y() as usize
+        (local.x() as usize * CHUNK_SIZE + local.z() as usize) * WORLD_HEIGHT + local.y() as usize
     }
 }
 
