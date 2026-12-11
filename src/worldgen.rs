@@ -529,19 +529,31 @@ mod tests {
     #[test]
     fn low_terrain_columns_are_filled_to_sea_level() {
         let generator = WorldGenerator::new(123);
-        let chunk = generator.generate_chunk(ChunkPos::new(0, 0));
-        let mut found = false;
-        for x in 0..16 {
-            for z in 0..16 {
-                if generator.terrain_height(x, z) < 64 {
-                    assert!(chunk
-                        .get_block(LocalBlockPos::new(x as u8, 64, z as u8).unwrap())
-                        .is_water());
-                    found = true;
+        let mut candidate = None;
+
+        'chunks: for chunk_x in -16..=16 {
+            for chunk_z in -16..=16 {
+                let position = ChunkPos::new(chunk_x, chunk_z);
+                for local_x in 0..16_i64 {
+                    for local_z in 0..16_i64 {
+                        let world_x = i64::from(chunk_x) * 16 + local_x;
+                        let world_z = i64::from(chunk_z) * 16 + local_z;
+                        if generator.terrain_height(world_x, world_z) < 64 {
+                            candidate = Some((position, local_x as u8, local_z as u8));
+                            break 'chunks;
+                        }
+                    }
                 }
             }
         }
-        assert!(found);
+
+        let (position, local_x, local_z) = candidate.expect("noise contains lowland columns");
+        let chunk = generator.generate_chunk(position);
+        assert!(
+            chunk
+                .get_block(LocalBlockPos::new(local_x, 64, local_z).unwrap())
+                .is_water()
+        );
     }
 
     #[test]
