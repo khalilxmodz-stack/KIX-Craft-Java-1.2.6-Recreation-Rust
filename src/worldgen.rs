@@ -142,7 +142,7 @@ impl WorldGenerator {
 
                 let crown_y = ground + height;
                 for dy in -1..=2 {
-                    let radius = if dy == 2 { 1 } else { 2 };
+                    let radius: i64 = if dy == 2 { 1 } else { 2 };
                     for dx in -radius..=radius {
                         for dz in -radius..=radius {
                             if dx.abs() + dz.abs() > radius + 1 {
@@ -278,16 +278,16 @@ mod tests {
         let left = generator.generate_chunk(ChunkPos::new(0, 0));
         let right = generator.generate_chunk(ChunkPos::new(1, 0));
 
-        for z in 0..16 {
+        for z in 0..16_i64 {
             let left_height = generator.terrain_height(15, z);
             let right_height = generator.terrain_height(16, z);
             assert!((left_height - right_height).abs() <= 8);
             assert_ne!(
-                left.get_block(LocalBlockPos::new(15, left_height as u8, z).unwrap()),
+                left.get_block(LocalBlockPos::new(15, left_height as u8, z as u8).unwrap()),
                 BlockId::AIR
             );
             assert_ne!(
-                right.get_block(LocalBlockPos::new(0, right_height as u8, z).unwrap()),
+                right.get_block(LocalBlockPos::new(0, right_height as u8, z as u8).unwrap()),
                 BlockId::AIR
             );
         }

@@ -3,12 +3,14 @@
 //! The crate includes legacy storage, deterministic terrain generation, CPU chunk meshing,
 //! camera visibility mathematics, and JNI entry points for Android.
 
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 pub mod block;
 pub mod camera;
 pub mod chunk;
 pub mod coordinates;
+// JNI symbols require exported names; this module contains no unsafe blocks.
+#[allow(unsafe_code)]
 pub mod jni_bridge;
 pub mod mesh;
 pub mod nbt;

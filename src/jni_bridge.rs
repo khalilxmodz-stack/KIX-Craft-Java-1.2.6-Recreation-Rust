@@ -7,7 +7,7 @@
 use std::sync::{Mutex, OnceLock};
 
 use jni::objects::JClass;
-use jni::sys::{jboolean, jfloatArray, jint, jintArray, jlong, JNI_FALSE, JNI_TRUE};
+use jni::sys::{jboolean, jfloatArray, jint, jintArray, jlong, JNI_TRUE};
 use jni::JNIEnv;
 
 use crate::block::BlockId;
