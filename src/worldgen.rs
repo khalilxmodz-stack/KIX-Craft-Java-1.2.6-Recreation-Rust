@@ -129,7 +129,7 @@ impl WorldGenerator {
 
                 let height = 4 + (hash(self.seed ^ 0x4C45_4146, tree_x, tree_z) % 2) as i32;
                 for offset in 1..=height {
-                    self.set_if_inside(
+                    Self::set_if_inside(
                         chunk,
                         origin_x,
                         origin_z,
@@ -165,7 +165,6 @@ impl WorldGenerator {
     }
 
     fn set_if_inside(
-        self,
         chunk: &mut Chunk,
         origin_x: i64,
         origin_z: i64,
