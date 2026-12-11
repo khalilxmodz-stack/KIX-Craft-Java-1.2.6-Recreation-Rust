@@ -651,6 +651,26 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeGetPlayerStat
     make_float_array(&mut env, &state)
 }
 
+#[no_mangle]
+pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeSaveWorld(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+) -> jboolean {
+    let mut guard = world_session()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(session) = guard.as_mut() else {
+        return JNI_FALSE;
+    };
+    match session.save_world() {
+        Ok(()) => JNI_TRUE,
+        Err(error) => {
+            throw_java_error(&mut env, &error);
+            JNI_FALSE
+        }
+    }
+}
+
 #[cfg(test)]
 mod player_tag_tests {
     use super::player_tags;
@@ -670,25 +690,5 @@ mod player_tag_tests {
         assert_eq!(updated.get("Health"), previous.get("Health"));
         assert!(updated.contains_key("Pos"));
         assert!(updated.contains_key("Motion"));
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeSaveWorld(
-    mut env: JNIEnv<'_>,
-    _class: JClass<'_>,
-) -> jboolean {
-    let mut guard = world_session()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let Some(session) = guard.as_mut() else {
-        return JNI_FALSE;
-    };
-    match session.save_world() {
-        Ok(()) => JNI_TRUE,
-        Err(error) => {
-            throw_java_error(&mut env, &error);
-            JNI_FALSE
-        }
     }
 }
