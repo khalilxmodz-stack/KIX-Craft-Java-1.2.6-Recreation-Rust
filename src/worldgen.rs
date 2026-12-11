@@ -9,9 +9,9 @@ use crate::coordinates::{ChunkPos, LocalBlockPos};
 use crate::world::World;
 use crate::{CHUNK_SIZE, WORLD_HEIGHT};
 
-const SEA_LEVEL: i32 = 64;
-const MIN_HEIGHT: i32 = 20;
-const MAX_HEIGHT: i32 = 94;
+const SEA_LEVEL: i32 = 34;
+const MIN_HEIGHT: i32 = 16;
+const MAX_HEIGHT: i32 = 68;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct WorldGenerator {
@@ -45,10 +45,9 @@ impl WorldGenerator {
                 let world_z = origin_z + local_z as i64;
                 let height = self.terrain_height(world_x, world_z);
                 let beach = height <= SEA_LEVEL + 2;
-                let bedrock_depth = 1 + (hash(self.seed ^ 0xBED2_0C6, world_x, world_z) % 5) as i32;
 
                 for y in 0..=height {
-                    let block = if y < bedrock_depth {
+                    let block = if y == 0 {
                         BlockId::BEDROCK
                     } else if y == height {
                         if beach {
@@ -70,18 +69,9 @@ impl WorldGenerator {
                         .expect("generated block coordinates are in range");
                     chunk.set_block(local, block);
                 }
-                if height < SEA_LEVEL {
-                    for y in height + 1..=SEA_LEVEL {
-                        let local = LocalBlockPos::new(local_x as u8, y as u8, local_z as u8)
-                            .expect("water coordinates are in range");
-                        chunk.set_block(local, BlockId::WATER_STILL);
-                    }
-                }
             }
         }
 
-        self.carve_caves(&mut chunk, position);
-        self.generate_ores(&mut chunk, position);
         self.add_trees(&mut chunk, position);
         chunk.mark_saved();
         chunk
@@ -109,110 +99,12 @@ impl WorldGenerator {
     /// Returns the deterministic surface height at an absolute block coordinate.
     #[must_use]
     pub fn terrain_height(self, world_x: i64, world_z: i64) -> i32 {
-        let broad = value_noise(self.seed, world_x, world_z, 180) * 15.0;
-        let hills = value_noise(self.seed ^ 0x2D35_8D11, world_x, world_z, 64) * 10.0;
-        let detail = value_noise(self.seed ^ 0x71A4_9C53, world_x, world_z, 20) * 3.5;
-        (64.0 + broad + hills + detail)
+        let broad = value_noise(self.seed, world_x, world_z, 96) * 13.0;
+        let hills = value_noise(self.seed ^ 0x2D35_8D11, world_x, world_z, 38) * 7.0;
+        let detail = value_noise(self.seed ^ 0x71A4_9C53, world_x, world_z, 17) * 2.5;
+        (36.0 + broad + hills + detail)
             .round()
             .clamp(MIN_HEIGHT as f64, MAX_HEIGHT as f64) as i32
-    }
-
-
-    fn carve_caves(self, chunk: &mut Chunk, position: ChunkPos) {
-        let mut random = JavaRandom::new(self.chunk_feature_seed(position, 0x4341_5645));
-        let mut attempts = random.next_int(random.next_int(random.next_int(40) + 1) + 1);
-        if random.next_int(15) != 0 { attempts = 0; }
-        for _ in 0..attempts {
-            let mut x = random.next_int(16) as f64;
-            let mut y = random.next_int(112) as f64 + 8.0;
-            let mut z = random.next_int(16) as f64;
-            let mut yaw = random.next_float() as f64 * core::f64::consts::TAU;
-            let mut pitch = (random.next_float() as f64 - 0.5) * 0.15;
-            let length = 24 + random.next_int(48) as i32;
-            let width = random.next_float() as f64 * 1.5 + 1.0;
-            for step in 0..length {
-                let progress = step as f64 / length as f64;
-                let radius = 1.3 + progress.sin() * width;
-                x += yaw.cos() * pitch.cos() * 0.8;
-                y += pitch.sin() * 0.8;
-                z += yaw.sin() * pitch.cos() * 0.8;
-                yaw += (random.next_float() as f64 - 0.5) * 0.12;
-                pitch = (pitch * 0.7 + (random.next_float() as f64 - 0.5) * 0.04).clamp(-0.35,0.35);
-                for bx in (x-radius).floor() as i32..=(x+radius).ceil() as i32 {
-                    for bz in (z-radius).floor() as i32..=(z+radius).ceil() as i32 {
-                        for by in (y-radius*0.65).floor() as i32..=(y+radius*0.65).ceil() as i32 {
-                            if !(1..WORLD_HEIGHT as i32-1).contains(&by) { continue; }
-                            let dx=(bx as f64+0.5-x)/radius;
-                            let dy=(by as f64+0.5-y)/(radius*0.65);
-                            let dz=(bz as f64+0.5-z)/radius;
-                            if dx*dx+dy*dy+dz*dz>1.0 { continue; }
-                            let Some(local)=LocalBlockPos::new(bx as u8,by as u8,bz as u8) else {continue};
-                            let old=chunk.get_block(local);
-                            if old==BlockId::STONE || old==BlockId::DIRT || old==BlockId::GRASS {
-                                chunk.set_block(local,if by<10 {BlockId::LAVA_STILL} else {BlockId::AIR});
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    fn generate_ores(self, chunk: &mut Chunk, position: ChunkPos) {
-        let ores = [
-            (BlockId::GRAVEL,20_u32,32_u32,128_u32,0x47524156_i64),
-            (BlockId::DIRT,10,32,128,0x44495254),
-            (BlockId::COAL_ORE,20,16,128,0x434F414C),
-            (BlockId::IRON_ORE,20,8,64,0x49524F4E),
-            (BlockId::GOLD_ORE,2,8,32,0x474F4C44),
-            (BlockId::REDSTONE_ORE,8,7,16,0x52454453),
-            (BlockId::DIAMOND_ORE,1,7,16,0x4449414D),
-        ];
-        for (ore,count,size,max_y,salt) in ores {
-            let mut random=JavaRandom::new(self.chunk_feature_seed(position,salt));
-            for _ in 0..count {
-                let cx=random.next_int(16) as i32;
-                let cy=random.next_int(max_y) as i32;
-                let cz=random.next_int(16) as i32;
-                let angle=random.next_float() as f64*core::f64::consts::PI;
-                let length=size as f64;
-                let x0=8.0+cx as f64+angle.sin()*length/8.0;
-                let x1=8.0+cx as f64-angle.sin()*length/8.0;
-                let z0=8.0+cz as f64+angle.cos()*length/8.0;
-                let z1=8.0+cz as f64-angle.cos()*length/8.0;
-                let y0=cy as f64+random.next_int(3) as f64+2.0;
-                let y1=cy as f64+random.next_int(3) as f64+2.0;
-                for step in 0..=size {
-                    let t=step as f64/size.max(1) as f64;
-                    let x=x0+(x1-x0)*t;
-                    let y=y0+(y1-y0)*t;
-                    let z=z0+(z1-z0)*t;
-                    let radius=((t*core::f64::consts::PI).sin()+1.0)
-                        *(random.next_double()*size as f64/16.0)+1.0;
-                    for bx in (x-radius/2.0).floor() as i32..=(x+radius/2.0).ceil() as i32 {
-                        for by in (y-radius/2.0).floor() as i32..=(y+radius/2.0).ceil() as i32 {
-                            for bz in (z-radius/2.0).floor() as i32..=(z+radius/2.0).ceil() as i32 {
-                                let dx=(bx as f64+0.5-x)/(radius/2.0);
-                                let dy=(by as f64+0.5-y)/(radius/2.0);
-                                let dz=(bz as f64+0.5-z)/(radius/2.0);
-                                if dx*dx+dy*dy+dz*dz>=1.0 { continue; }
-                                if !(0..16).contains(&bx)||!(0..128).contains(&by)||!(0..16).contains(&bz){continue;}
-                                let local=LocalBlockPos::new(bx as u8,by as u8,bz as u8).unwrap();
-                                if chunk.get_block(local)==BlockId::STONE {chunk.set_block(local,ore);}
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    fn chunk_feature_seed(self, position: ChunkPos, salt: i64) -> i64 {
-        let mut random=JavaRandom::new(self.seed);
-        let odd_x=random.next_long()/2*2+1;
-        let odd_z=random.next_long()/2*2+1;
-        ((i64::from(position.x).wrapping_mul(odd_x)
-            .wrapping_add(i64::from(position.z).wrapping_mul(odd_z)))^self.seed)^salt
     }
 
     fn add_trees(self, chunk: &mut Chunk, position: ChunkPos) {
@@ -298,41 +190,6 @@ impl WorldGenerator {
     }
 }
 
-
-struct JavaRandom { seed: u64 }
-
-impl JavaRandom {
-    fn new(seed: i64) -> Self {
-        Self { seed: (seed as u64 ^ 0x5DEECE66D) & ((1_u64<<48)-1) }
-    }
-    fn next_bits(&mut self, bits: u32) -> u32 {
-        self.seed=self.seed.wrapping_mul(0x5DEECE66D).wrapping_add(0xB)&((1_u64<<48)-1);
-        (self.seed>>(48-bits)) as u32
-    }
-    fn next_int(&mut self, bound: u32) -> u32 {
-        assert!(bound>0 && bound<=i32::MAX as u32);
-        if bound.is_power_of_two() {
-            return ((u64::from(bound)*u64::from(self.next_bits(31)))>>31) as u32;
-        }
-        loop {
-            let bits=self.next_bits(31) as i32;
-            let value=bits%(bound as i32);
-            if bits-value+(bound as i32-1)>=0 {return value as u32;}
-        }
-    }
-    fn next_long(&mut self) -> i64 {
-        let high=self.next_bits(32) as i32 as i64;
-        let low=self.next_bits(32) as i32 as i64;
-        (high<<32).wrapping_add(low)
-    }
-    fn next_float(&mut self) -> f32 { self.next_bits(24) as f32/(1_u32<<24) as f32 }
-    fn next_double(&mut self) -> f64 {
-        let high=u64::from(self.next_bits(26));
-        let low=u64::from(self.next_bits(27));
-        ((high<<27)+low) as f64/(1_u64<<53) as f64
-    }
-}
-
 fn value_noise(seed: i64, x: i64, z: i64, scale: i64) -> f64 {
     let scale = scale.max(1);
     let cell_x = x.div_euclid(scale);
@@ -380,29 +237,6 @@ mod tests {
     use super::WorldGenerator;
     use crate::block::BlockId;
     use crate::coordinates::{ChunkPos, LocalBlockPos};
-
-    #[test]
-    fn java_random_matches_reference_seed_zero_values() {
-        let mut random=super::JavaRandom::new(0);
-        assert_eq!(random.next_int(100),60);
-        assert!((random.next_float()-0.831441).abs()<0.00001);
-        assert!((random.next_double()-0.24053641567148587).abs()<1.0e-12);
-    }
-
-    #[test]
-    fn generated_lowlands_contain_water_at_sea_level() {
-        let generator=WorldGenerator::new(123);
-        let chunk=generator.generate_chunk(ChunkPos::new(0,0));
-        let mut found=false;
-        for x in 0..16 { for z in 0..16 {
-            let h=generator.terrain_height(x,z);
-            if h<64 {
-                assert!(chunk.get_block(LocalBlockPos::new(x as u8,64,z as u8).unwrap()).is_water());
-                found=true;
-            }
-        }}
-        assert!(found);
-    }
 
     #[test]
     fn same_seed_and_position_produce_identical_chunks() {

@@ -1,0 +1,415 @@
+//! Player movement and axis-separated block collision for KIX Craft.
+//! Dimensions and eye offset match the values found in the Alpha 1.2.6 reference.
+
+use crate::block::BlockId;
+use crate::coordinates::{BlockPos, ChunkPos};
+use crate::world::World;
+
+pub const PLAYER_WIDTH: f64 = 0.6;
+pub const PLAYER_HEIGHT: f64 = 1.8;
+pub const PLAYER_EYE_HEIGHT: f64 = 1.62;
+pub const PLAYER_STEP_HEIGHT: f64 = 0.5;
+
+const GROUND_ACCELERATION: f64 = 0.1;
+const AIR_ACCELERATION: f64 = 0.02;
+const JUMP_VELOCITY: f64 = 0.42;
+const GRAVITY: f64 = 0.08;
+const AIR_DRAG: f64 = 0.91;
+const GROUND_DRAG: f64 = 0.546;
+const VERTICAL_DRAG: f64 = 0.98;
+const FLUID_DRAG: f64 = 0.8;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PlayerStep {
+    pub collided_x: bool,
+    pub collided_y: bool,
+    pub collided_z: bool,
+    pub on_ground: bool,
+    pub in_water: bool,
+    pub in_lava: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlayerPhysics {
+    pub x: f64,
+    /// Feet position; legacy NBT stores the player's eye position.
+    pub y: f64,
+    pub z: f64,
+    pub velocity_x: f64,
+    pub velocity_y: f64,
+    pub velocity_z: f64,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub on_ground: bool,
+    pub fall_distance: f32,
+}
+
+impl PlayerPhysics {
+    #[must_use]
+    pub fn new(x: f64, feet_y: f64, z: f64) -> Self {
+        Self {
+            x,
+            y: feet_y,
+            z,
+            velocity_x: 0.0,
+            velocity_y: 0.0,
+            velocity_z: 0.0,
+            yaw: 0.0,
+            pitch: 0.0,
+            on_ground: false,
+            fall_distance: 0.0,
+        }
+    }
+
+    #[must_use]
+    pub fn chunk_position(&self) -> ChunkPos {
+        BlockPos::new(floor_i32(self.x), floor_i32(self.y), floor_i32(self.z)).chunk_pos()
+    }
+
+    #[must_use]
+    pub fn eye_position(&self) -> [f64; 3] {
+        [self.x, self.y + PLAYER_EYE_HEIGHT, self.z]
+    }
+
+    #[must_use]
+    pub fn bounding_box(&self) -> [f64; 6] {
+        let half = PLAYER_WIDTH * 0.5;
+        [
+            self.x - half,
+            self.y,
+            self.z - half,
+            self.x + half,
+            self.y + PLAYER_HEIGHT,
+            self.z + half,
+        ]
+    }
+
+    /// Advances one fixed 20 Hz game tick with normalized forward/strafe input.
+    pub fn tick(
+        &mut self,
+        world: &World,
+        forward: f32,
+        strafe: f32,
+        jump: bool,
+        yaw: f32,
+        pitch: f32,
+    ) -> PlayerStep {
+        self.yaw = normalize_yaw(yaw);
+        self.pitch = pitch.clamp(-90.0, 90.0);
+
+        let in_water = self.intersects_fluid(world, true);
+        let in_lava = self.intersects_fluid(world, false);
+        let was_grounded = self.on_ground;
+        self.move_flying(
+            strafe as f64,
+            forward as f64,
+            if was_grounded {
+                GROUND_ACCELERATION
+            } else {
+                AIR_ACCELERATION
+            },
+        );
+
+        if jump && was_grounded && !in_water && !in_lava {
+            self.velocity_y = JUMP_VELOCITY;
+            self.on_ground = false;
+        }
+
+        if in_water || in_lava {
+            self.velocity_y -= 0.02;
+            if jump {
+                self.velocity_y += if in_water { 0.04 } else { 0.02 };
+            }
+        } else {
+            self.velocity_y -= GRAVITY;
+        }
+
+        let requested = [self.velocity_x, self.velocity_y, self.velocity_z];
+        let mut collision = self.resolve_motion(world, requested);
+
+        if (was_grounded || collision.on_ground)
+            && (collision.collided_x || collision.collided_z)
+        {
+            let mut stepped = self.clone();
+            stepped.x -= collision.dx;
+            stepped.y -= collision.dy;
+            stepped.z -= collision.dz;
+            let raised = stepped.resolve_step(world, requested);
+            let normal_distance = collision.dx * collision.dx + collision.dz * collision.dz;
+            let raised_distance = raised.dx * raised.dx + raised.dz * raised.dz;
+            if raised_distance > normal_distance + 1.0e-8 {
+                *self = stepped;
+                collision = raised;
+            }
+        }
+
+        if collision.collided_x {
+            self.velocity_x = 0.0;
+        }
+        if collision.collided_y {
+            self.velocity_y = 0.0;
+        }
+        if collision.collided_z {
+            self.velocity_z = 0.0;
+        }
+        self.on_ground = collision.on_ground;
+
+        if self.on_ground {
+            self.fall_distance = 0.0;
+            self.velocity_x *= GROUND_DRAG;
+            self.velocity_z *= GROUND_DRAG;
+        } else {
+            if self.velocity_y < 0.0 {
+                self.fall_distance += (-self.velocity_y) as f32;
+            }
+            self.velocity_x *= AIR_DRAG;
+            self.velocity_z *= AIR_DRAG;
+        }
+        self.velocity_y *= if in_water || in_lava {
+            FLUID_DRAG
+        } else {
+            VERTICAL_DRAG
+        };
+
+        PlayerStep {
+            collided_x: collision.collided_x,
+            collided_y: collision.collided_y,
+            collided_z: collision.collided_z,
+            on_ground: self.on_ground,
+            in_water,
+            in_lava,
+        }
+    }
+
+    fn move_flying(&mut self, strafe: f64, forward: f64, acceleration: f64) {
+        let mut length = (strafe * strafe + forward * forward).sqrt();
+        if length < 0.01 {
+            return;
+        }
+        if length < 1.0 {
+            length = 1.0;
+        }
+        let scale = acceleration / length;
+        let strafe = strafe * scale;
+        let forward = forward * scale;
+        let yaw = f64::from(self.yaw).to_radians();
+        let (sin, cos) = yaw.sin_cos();
+        self.velocity_x += strafe * cos - forward * sin;
+        self.velocity_z += forward * cos + strafe * sin;
+    }
+
+    fn intersects_fluid(&self, world: &World, water: bool) -> bool {
+        let bounds = self.bounding_box();
+        for x in floor_i32(bounds[0])..=floor_i32(bounds[3] - 1.0e-7) {
+            for y in floor_i32(bounds[1])..=floor_i32(bounds[4] - 1.0e-7) {
+                for z in floor_i32(bounds[2])..=floor_i32(bounds[5] - 1.0e-7) {
+                    if let Some(block) = world.get_block(BlockPos::new(x, y, z)) {
+                        if (water && block.is_water()) || (!water && block.is_lava()) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    fn resolve_motion(&mut self, world: &World, requested: [f64; 3]) -> Collision {
+        let mut result = Collision::default();
+        let dy = clip_axis(world, self.bounding_box(), requested[1], Axis::Y);
+        self.y += dy;
+        result.dy = dy;
+        result.collided_y = (requested[1] - dy).abs() > 1.0e-8;
+        result.on_ground = result.collided_y && requested[1] < 0.0;
+
+        let dx = clip_axis(world, self.bounding_box(), requested[0], Axis::X);
+        self.x += dx;
+        result.dx = dx;
+        result.collided_x = (requested[0] - dx).abs() > 1.0e-8;
+
+        let dz = clip_axis(world, self.bounding_box(), requested[2], Axis::Z);
+        self.z += dz;
+        result.dz = dz;
+        result.collided_z = (requested[2] - dz).abs() > 1.0e-8;
+        result
+    }
+
+    fn resolve_step(&mut self, world: &World, requested: [f64; 3]) -> Collision {
+        let mut result = Collision::default();
+        let up = clip_axis(world, self.bounding_box(), PLAYER_STEP_HEIGHT, Axis::Y);
+        if up < PLAYER_STEP_HEIGHT - 1.0e-8 {
+            return result;
+        }
+        self.y += up;
+
+        let dx = clip_axis(world, self.bounding_box(), requested[0], Axis::X);
+        self.x += dx;
+        result.dx = dx;
+        result.collided_x = (requested[0] - dx).abs() > 1.0e-8;
+
+        let dz = clip_axis(world, self.bounding_box(), requested[2], Axis::Z);
+        self.z += dz;
+        result.dz = dz;
+        result.collided_z = (requested[2] - dz).abs() > 1.0e-8;
+
+        let down = clip_axis(world, self.bounding_box(), requested[1] - up, Axis::Y);
+        self.y += down;
+        result.dy = up + down;
+        result.collided_y = true;
+        result.on_ground = down < 0.0;
+        result
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Collision {
+    dx: f64,
+    dy: f64,
+    dz: f64,
+    collided_x: bool,
+    collided_y: bool,
+    collided_z: bool,
+    on_ground: bool,
+}
+
+#[derive(Clone, Copy)]
+enum Axis {
+    X,
+    Y,
+    Z,
+}
+
+fn clip_axis(world: &World, bounds: [f64; 6], mut amount: f64, axis: Axis) -> f64 {
+    if amount.abs() < 1.0e-10 {
+        return 0.0;
+    }
+    let mut min = [bounds[0], bounds[1], bounds[2]];
+    let mut max = [bounds[3], bounds[4], bounds[5]];
+    let index = match axis {
+        Axis::X => 0,
+        Axis::Y => 1,
+        Axis::Z => 2,
+    };
+    if amount < 0.0 {
+        min[index] += amount;
+    } else {
+        max[index] += amount;
+    }
+
+    for x in floor_i32(min[0])..=floor_i32(max[0] - 1.0e-7) {
+        for y in floor_i32(min[1])..=floor_i32(max[1] - 1.0e-7) {
+            for z in floor_i32(min[2])..=floor_i32(max[2] - 1.0e-7) {
+                let Some(block) = world.get_block(BlockPos::new(x, y, z)) else {
+                    continue;
+                };
+                if !block.is_solid_for_player() {
+                    continue;
+                }
+                match axis {
+                    Axis::X if amount > 0.0 && bounds[3] <= f64::from(x) => {
+                        amount = amount.min(f64::from(x) - bounds[3]);
+                    }
+                    Axis::X if amount < 0.0 && bounds[0] >= f64::from(x + 1) => {
+                        amount = amount.max(f64::from(x + 1) - bounds[0]);
+                    }
+                    Axis::Y if amount > 0.0 && bounds[4] <= f64::from(y) => {
+                        amount = amount.min(f64::from(y) - bounds[4]);
+                    }
+                    Axis::Y if amount < 0.0 && bounds[1] >= f64::from(y + 1) => {
+                        amount = amount.max(f64::from(y + 1) - bounds[1]);
+                    }
+                    Axis::Z if amount > 0.0 && bounds[5] <= f64::from(z) => {
+                        amount = amount.min(f64::from(z) - bounds[5]);
+                    }
+                    Axis::Z if amount < 0.0 && bounds[2] >= f64::from(z + 1) => {
+                        amount = amount.max(f64::from(z + 1) - bounds[2]);
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    amount
+}
+
+fn floor_i32(value: f64) -> i32 {
+    value.floor() as i32
+}
+
+fn normalize_yaw(yaw: f32) -> f32 {
+    let mut result = yaw % 360.0;
+    if result >= 180.0 {
+        result -= 360.0;
+    } else if result < -180.0 {
+        result += 360.0;
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PlayerPhysics, PLAYER_EYE_HEIGHT};
+    use crate::block::BlockId;
+    use crate::chunk::Chunk;
+    use crate::coordinates::{ChunkPos, LocalBlockPos};
+    use crate::world::World;
+
+    fn floor_world() -> World {
+        let mut world = World::new();
+        let mut chunk = Chunk::new(ChunkPos::new(0, 0));
+        for x in 0..16 {
+            for z in 0..16 {
+                chunk.set_block(
+                    LocalBlockPos::new(x, 0, z).unwrap(),
+                    BlockId::STONE,
+                );
+            }
+        }
+        world.insert_chunk(chunk);
+        world
+    }
+
+    #[test]
+    fn player_falls_and_lands_on_floor() {
+        let world = floor_world();
+        let mut player = PlayerPhysics::new(4.5, 5.0, 4.5);
+        for _ in 0..120 {
+            player.tick(&world, 0.0, 0.0, false, 0.0, 0.0);
+        }
+        assert!(player.on_ground);
+        assert!((player.y - 1.0).abs() < 1.0e-6);
+        assert_eq!(player.eye_position()[1], player.y + PLAYER_EYE_HEIGHT);
+    }
+
+    #[test]
+    fn player_collides_with_wall() {
+        let mut world = floor_world();
+        let mut chunk = world.remove_chunk(ChunkPos::new(0, 0)).unwrap();
+        for y in 1..4 {
+            for z in 0..16 {
+                chunk.set_block(
+                    LocalBlockPos::new(6, y, z).unwrap(),
+                    BlockId::STONE,
+                );
+            }
+        }
+        world.insert_chunk(chunk);
+        let mut player = PlayerPhysics::new(4.5, 1.0, 4.5);
+        for _ in 0..60 {
+            player.tick(&world, 1.0, 0.0, false, -90.0, 0.0);
+        }
+        assert!(player.x <= 5.700_001 && player.x >= 5.69);
+    }
+
+    #[test]
+    fn jump_only_starts_while_grounded() {
+        let world = floor_world();
+        let mut player = PlayerPhysics::new(4.5, 1.0, 4.5);
+        player.on_ground = true;
+        player.tick(&world, 0.0, 0.0, true, 0.0, 0.0);
+        assert!(player.velocity_y > 0.0);
+        let first = player.velocity_y;
+        player.tick(&world, 0.0, 0.0, true, 0.0, 0.0);
+        assert!(player.velocity_y < first);
+    }
+}
