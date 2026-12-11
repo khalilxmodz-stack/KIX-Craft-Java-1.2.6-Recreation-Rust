@@ -16,7 +16,7 @@ png = "0.18.1"
 crate-type = ["rlib", "cdylib"]
 
 [lints.rust]
-unsafe_code = "forbid"
+unsafe_code = "deny"
 
 [lints.clippy]
 all = "warn"
