@@ -18,9 +18,8 @@ use crate::block::BlockId;
 use crate::chunk::{Chunk, ChunkDataError};
 use crate::coordinates::{BlockPos, ChunkPos, LocalBlockPos};
 use crate::nbt::{NamedTag, NbtError, Tag, TagType};
-use crate::nibble::{NibbleArray, NibbleArrayError};
 pub use crate::nibble::NIBBLE_ARRAY_LENGTH;
-use crate::CHUNK_VOLUME;
+use crate::nibble::{NibbleArray, NibbleArrayError};
 
 /// Number of height-map entries in one chunk.
 pub const HEIGHT_MAP_LENGTH: usize = 16 * 16;
@@ -526,8 +525,8 @@ mod tests {
     };
     use crate::block::BlockId;
     use crate::coordinates::{BlockPos, ChunkPos, LocalBlockPos};
-    use crate::nibble::NibbleArray;
     use crate::nbt::Tag;
+    use crate::nibble::NibbleArray;
     use std::collections::BTreeMap;
     use std::fs;
     use std::path::PathBuf;
