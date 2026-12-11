@@ -99,10 +99,7 @@ impl Mat4 {
     pub const fn identity() -> Self {
         Self {
             elements: [
-                1.0, 0.0, 0.0, 0.0,
-                0.0, 1.0, 0.0, 0.0,
-                0.0, 0.0, 1.0, 0.0,
-                0.0, 0.0, 0.0, 1.0,
+                1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
             ],
         }
     }
@@ -127,7 +124,10 @@ impl Mat4 {
     }
 
     fn look_at(position: Vec3, forward: Vec3, up: Vec3) -> Self {
-        let right = forward.cross(up).normalized().expect("camera basis is valid");
+        let right = forward
+            .cross(up)
+            .normalized()
+            .expect("camera basis is valid");
         let corrected_up = right.cross(forward);
         Self {
             elements: [
@@ -281,12 +281,7 @@ impl Camera {
 
     #[must_use]
     pub fn projection_matrix(&self) -> Mat4 {
-        Mat4::perspective(
-            self.fov_y_radians,
-            self.aspect_ratio,
-            self.near,
-            self.far,
-        )
+        Mat4::perspective(self.fov_y_radians, self.aspect_ratio, self.near, self.far)
     }
 
     #[must_use]
@@ -309,12 +304,7 @@ pub struct Aabb {
 impl Aabb {
     #[must_use]
     pub fn new(min: Vec3, max: Vec3) -> Option<Self> {
-        if !min.is_finite()
-            || !max.is_finite()
-            || min.x > max.x
-            || min.y > max.y
-            || min.z > max.z
-        {
+        if !min.is_finite() || !max.is_finite() || min.x > max.x || min.y > max.y || min.z > max.z {
             return None;
         }
         Some(Self { min, max })
@@ -327,11 +317,7 @@ impl Aabb {
         let min_z = position.z as f32 * size;
         Self {
             min: Vec3::new(min_x, 0.0, min_z),
-            max: Vec3::new(
-                min_x + size,
-                WORLD_HEIGHT as f32,
-                min_z + size,
-            ),
+            max: Vec3::new(min_x + size, WORLD_HEIGHT as f32, min_z + size),
         }
     }
 }
@@ -410,9 +396,21 @@ impl Frustum {
     pub fn intersects_aabb(&self, bounds: Aabb) -> bool {
         self.planes.iter().all(|plane| {
             let positive = Vec3::new(
-                if plane.normal.x >= 0.0 { bounds.max.x } else { bounds.min.x },
-                if plane.normal.y >= 0.0 { bounds.max.y } else { bounds.min.y },
-                if plane.normal.z >= 0.0 { bounds.max.z } else { bounds.min.z },
+                if plane.normal.x >= 0.0 {
+                    bounds.max.x
+                } else {
+                    bounds.min.x
+                },
+                if plane.normal.y >= 0.0 {
+                    bounds.max.y
+                } else {
+                    bounds.min.y
+                },
+                if plane.normal.z >= 0.0 {
+                    bounds.max.z
+                } else {
+                    bounds.min.z
+                },
             );
             plane.distance_to(positive) >= 0.0
         })
@@ -452,16 +450,10 @@ mod tests {
     #[test]
     fn frustum_rejects_boxes_outside_view_and_keeps_intersecting_boxes() {
         let frustum = camera().frustum();
-        let visible = Aabb::new(
-            Vec3::new(-1.0, -1.0, -6.0),
-            Vec3::new(1.0, 1.0, -4.0),
-        )
-        .expect("valid bounds");
-        let outside = Aabb::new(
-            Vec3::new(100.0, -1.0, -6.0),
-            Vec3::new(102.0, 1.0, -4.0),
-        )
-        .expect("valid bounds");
+        let visible = Aabb::new(Vec3::new(-1.0, -1.0, -6.0), Vec3::new(1.0, 1.0, -4.0))
+            .expect("valid bounds");
+        let outside = Aabb::new(Vec3::new(100.0, -1.0, -6.0), Vec3::new(102.0, 1.0, -4.0))
+            .expect("valid bounds");
 
         assert!(frustum.intersects_aabb(visible));
         assert!(!frustum.intersects_aabb(outside));
@@ -470,16 +462,10 @@ mod tests {
     #[test]
     fn frustum_rejects_boxes_behind_and_beyond_far_clip() {
         let frustum = camera().frustum();
-        let behind = Aabb::new(
-            Vec3::new(-1.0, -1.0, 2.0),
-            Vec3::new(1.0, 1.0, 4.0),
-        )
-        .expect("valid bounds");
-        let too_far = Aabb::new(
-            Vec3::new(-1.0, -1.0, -120.0),
-            Vec3::new(1.0, 1.0, -110.0),
-        )
-        .expect("valid bounds");
+        let behind =
+            Aabb::new(Vec3::new(-1.0, -1.0, 2.0), Vec3::new(1.0, 1.0, 4.0)).expect("valid bounds");
+        let too_far = Aabb::new(Vec3::new(-1.0, -1.0, -120.0), Vec3::new(1.0, 1.0, -110.0))
+            .expect("valid bounds");
 
         assert!(!frustum.intersects_aabb(behind));
         assert!(!frustum.intersects_aabb(too_far));
@@ -508,10 +494,6 @@ mod tests {
 
     #[test]
     fn invalid_bounds_are_rejected() {
-        assert!(Aabb::new(
-            Vec3::new(1.0, 0.0, 0.0),
-            Vec3::new(-1.0, 1.0, 1.0)
-        )
-        .is_none());
+        assert!(Aabb::new(Vec3::new(1.0, 0.0, 0.0), Vec3::new(-1.0, 1.0, 1.0)).is_none());
     }
 }
