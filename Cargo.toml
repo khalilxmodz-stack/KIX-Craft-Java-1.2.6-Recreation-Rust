@@ -7,6 +7,9 @@ description = "An independent Rust reimplementation targeting Minecraft Java Alp
 license = "MIT"
 repository = "https://github.com/khalilxmodz-stack/KIX-Craft-Java-1.2.6-Recreation-Rust"
 
+[dependencies]
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+
 [lib]
 crate-type = ["rlib", "cdylib"]
 

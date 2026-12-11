@@ -1,7 +1,7 @@
-//! Core data structures for the KIX Craft Alpha 1.2.6 recreation project.
+//! Core data structures and compatibility formats for the KIX Craft Alpha 1.2.6 recreation.
 //!
-//! This crate starts with legacy world data and format compatibility. Rendering, world generation,
-//! entities, and Android input will be added in later milestones.
+//! The crate begins with legacy world storage. Rendering, world generation, entities, and Android
+//! input will be added in later milestones.
 
 #![forbid(unsafe_code)]
 
@@ -9,12 +9,14 @@ pub mod block;
 pub mod chunk;
 pub mod coordinates;
 pub mod nbt;
+pub mod storage;
 pub mod world;
 
 pub use block::BlockId;
 pub use chunk::{Chunk, ChunkDataError, CHUNK_VOLUME};
 pub use coordinates::{BlockPos, ChunkPos, LocalBlockPos};
 pub use nbt::{NamedTag, NbtError, Tag, TagType};
+pub use storage::{LegacyWorldStore, StorageError, StoredChunk};
 pub use world::World;
 
 /// Target game version used for compatibility work.

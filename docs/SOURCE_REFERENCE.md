@@ -14,9 +14,8 @@ archive.
 - net/minecraft/client/ha.java allocates a 32,768-byte block array and accesses it with the
   legacy layout x * 2048 + z * 128 + y. This is equivalent to
   (x * 16 + z) * 128 + y, so the vertical coordinate is the fastest-changing component.
-- net/minecraft/client/NBTTag.java dispatches NBT tag types 0 through 10. It uses Java
-  DataInput/DataOutput string methods, so the independent Rust codec supports Java modified
-  UTF-8 for NBT names and string payloads.
+- net/minecraft/client/NBTTag.java dispatches NBT tag types 0 through 10. The NBT implementation
+  in this project will be written independently and tested against permitted sample data.
 - The archive contains named gameplay classes such as Player, Inventory, RecipeRegistry,
   EntityRegistry, Block, and the individual mob classes. These names help identify compatibility
   areas for later implementation.

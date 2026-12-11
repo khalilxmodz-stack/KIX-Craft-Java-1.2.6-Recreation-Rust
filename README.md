@@ -3,8 +3,8 @@
 An independent Rust project aiming to recreate the gameplay and legacy world compatibility of
 **Minecraft Java Alpha v1.2.6**, with Android as the primary target.
 
-> **Status:** Milestone 0.2 — core world data and raw NBT codec. This is not a playable game yet and
-> does not produce an APK at this stage.
+> **Status:** Milestone 0.1 — core data model. This is not a playable game yet and does not produce
+> an APK at this stage.
 
 ## Project goals
 
@@ -22,9 +22,6 @@ An independent Rust project aiming to recreate the gameplay and legacy world com
 - Chunk storage order: (x * 16 + z) * 128 + y, matching the inspected legacy client layout.
 - BlockPos and ChunkPos: correct floor-based chunk mapping for negative coordinates.
 - World: loaded-chunk storage with explicit chunk creation; reads do not generate chunks silently.
-- NBT reader and writer for legacy tag types 0 through 10.
-- Java modified UTF-8 string encoding and decoding for NBT names and string payloads.
-- Bounds checks for NBT nesting and collection lengths.
 - Unit and integration tests for the above contracts.
 
 ## Build locally
