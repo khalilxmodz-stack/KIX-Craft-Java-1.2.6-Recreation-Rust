@@ -469,6 +469,9 @@ mod tests {
             let mut player = PlayerPhysics::new(4.5, 1.0, 4.5);
             player.on_ground = true;
             player.tick(&world, 0.0, 1.0, false, 0.0, 0.0);
+            for _ in 0..5 {
+                player.tick(&world, 0.0, 0.0, false, 0.0, 0.0);
+            }
             player.velocity_x.abs()
         }
         assert!(speed_on(BlockId::ICE) > speed_on(BlockId::STONE));
