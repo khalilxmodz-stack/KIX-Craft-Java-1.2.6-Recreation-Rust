@@ -1,81 +1,165 @@
-//! JNI entry points used by the Android renderer.
-//!
-//! Android requests a small square of generated chunks, then asks for packed meshes only for
-//! chunks that it does not already hold on the GPU. Moving the world center streams chunks in
-//! and out of the bounded in-memory area.
+//! JNI bridge between Android OpenGL and the persistent Rust world.
 
+use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
+use std::time::{SystemTime, UNIX_EPOCH};
 
-use jni::objects::JClass;
-use jni::sys::{jboolean, jfloatArray, jint, jintArray, jlong, JNI_TRUE};
+use jni::objects::{JClass, JString};
+use jni::sys::{
+    jboolean, jfloat, jfloatArray, jint, jintArray, jlong, JNI_FALSE, JNI_TRUE,
+};
 use jni::JNIEnv;
 
 use crate::block::BlockId;
-use crate::coordinates::ChunkPos;
+use crate::coordinates::{BlockPos, ChunkPos, LocalBlockPos};
 use crate::mesh::{build_chunk_mesh, BlockFace, BlockTextureMap};
+use crate::nbt::{Tag, TagType};
+use crate::nibble::NibbleArray;
+use crate::physics::{PlayerPhysics, PLAYER_EYE_HEIGHT};
+use crate::storage::{LegacyWorldStore, StoredChunk, WorldMetadata, HEIGHT_MAP_LENGTH};
 use crate::texture::{TextureAtlas, TextureCatalog};
 use crate::world::World;
 use crate::worldgen::WorldGenerator;
-use crate::CHUNK_SIZE;
+use crate::{CHUNK_SIZE, WORLD_HEIGHT};
 
 struct WorldSession {
+    store: LegacyWorldStore,
+    metadata: WorldMetadata,
     generator: WorldGenerator,
     center: ChunkPos,
     radius: i32,
     world: World,
+    player: PlayerPhysics,
 }
 
 impl WorldSession {
-    fn new(seed: i64, radius: i32) -> Self {
+    fn open(path: PathBuf, requested_seed: i64, radius: i32) -> Result<Self, String> {
+        let store = LegacyWorldStore::new(path);
+        let loaded_metadata = store.load_metadata().map_err(|error| error.to_string())?;
+        let seed = loaded_metadata
+            .as_ref()
+            .map(|metadata| metadata.random_seed)
+            .unwrap_or(requested_seed);
         let generator = WorldGenerator::new(seed);
-        let center = ChunkPos::new(0, 0);
+
+        let mut metadata = if let Some(metadata) = loaded_metadata {
+            metadata
+        } else {
+            let spawn = find_spawn(&generator);
+            WorldMetadata::new(seed, spawn)
+        };
+
+        let player = metadata
+            .player
+            .as_ref()
+            .and_then(parse_player)
+            .unwrap_or_else(|| {
+                PlayerPhysics::new(
+                    f64::from(metadata.spawn.x) + 0.5,
+                    f64::from(metadata.spawn.y),
+                    f64::from(metadata.spawn.z) + 0.5,
+                )
+            });
+
+        let center = player.chunk_position();
         let radius = radius.clamp(1, 4);
-        let world = generator.generate_area(center, radius);
-        Self {
+        let mut session = Self {
+            store,
+            metadata,
             generator,
             center,
             radius,
-            world,
-        }
+            world: World::new(),
+            player,
+        };
+        session.load_area(center)?;
+        session.metadata.player = Some(player_tags(&session.player));
+        Ok(session)
     }
 
-    fn move_center(&mut self, delta_x: i32, delta_z: i32) {
-        self.center.x = self
-            .center
-            .x
-            .saturating_add(delta_x)
-            .clamp(-100_000, 100_000);
-        self.center.z = self
-            .center
-            .z
-            .saturating_add(delta_z)
-            .clamp(-100_000, 100_000);
+    fn load_area(&mut self, center: ChunkPos) -> Result<(), String> {
+        let min_x = center.x.saturating_sub(self.radius);
+        let max_x = center.x.saturating_add(self.radius);
+        let min_z = center.z.saturating_sub(self.radius);
+        let max_z = center.z.saturating_add(self.radius);
 
-        let min_x = self.center.x - self.radius;
-        let max_x = self.center.x + self.radius;
-        let min_z = self.center.z - self.radius;
-        let max_z = self.center.z + self.radius;
+        for x in min_x..=max_x {
+            for z in min_z..=max_z {
+                let position = ChunkPos::new(x, z);
+                if self.world.get_chunk(position).is_some() {
+                    continue;
+                }
+                let chunk = match self.store.load_chunk(position).map_err(|e| e.to_string())? {
+                    Some(stored) => stored.chunk,
+                    None => self.generator.generate_chunk(position),
+                };
+                self.world.insert_chunk(chunk);
+            }
+        }
+        self.center = center;
+        Ok(())
+    }
+
+    fn save_chunk(&self, position: ChunkPos) -> Result<(), String> {
+        let Some(chunk) = self.world.get_chunk(position).cloned() else {
+            return Ok(());
+        };
+
+        let mut stored = self
+            .store
+            .load_chunk(position)
+            .map_err(|error| error.to_string())?
+            .unwrap_or_else(|| StoredChunk::new(position));
+        stored.chunk = chunk;
+        update_chunk_metadata(&mut stored, self.metadata.time);
+        self.store.save_chunk(&stored).map_err(|error| error.to_string())
+    }
+
+    fn stream_to(&mut self, center: ChunkPos) -> Result<(), String> {
+        let center = ChunkPos::new(
+            center.x.clamp(-100_000, 100_000),
+            center.z.clamp(-100_000, 100_000),
+        );
+        let min_x = center.x.saturating_sub(self.radius);
+        let max_x = center.x.saturating_add(self.radius);
+        let min_z = center.z.saturating_sub(self.radius);
+        let max_z = center.z.saturating_add(self.radius);
 
         let stale: Vec<_> = self
             .world
             .chunk_positions()
             .filter(|position| {
-                position.x < min_x || position.x > max_x || position.z < min_z || position.z > max_z
+                position.x < min_x
+                    || position.x > max_x
+                    || position.z < min_z
+                    || position.z > max_z
             })
             .collect();
+
         for position in stale {
+            self.save_chunk(position)?;
             self.world.remove_chunk(position);
         }
+        self.load_area(center)
+    }
 
-        for chunk_x in min_x..=max_x {
-            for chunk_z in min_z..=max_z {
-                let position = ChunkPos::new(chunk_x, chunk_z);
-                if self.world.get_chunk(position).is_none() {
-                    self.world
-                        .insert_chunk(self.generator.generate_chunk(position));
-                }
-            }
+    fn save_world(&mut self) -> Result<(), String> {
+        let positions: Vec<_> = self.world.chunk_positions().collect();
+        for position in positions {
+            self.save_chunk(position)?;
         }
+
+        self.metadata.player = Some(player_tags(&self.player));
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis()
+            .min(i64::MAX as u128) as i64;
+        self.metadata.last_played = now;
+        self.store
+            .save_metadata(&self.metadata)
+            .map_err(|error| error.to_string())
     }
 
     fn packed_positions(&self) -> Vec<i32> {
@@ -85,6 +169,20 @@ impl WorldSession {
             positions.push(position.z);
         }
         positions
+    }
+
+    fn player_state(&self) -> [f32; 9] {
+        [
+            self.player.x as f32,
+            self.player.y as f32,
+            self.player.z as f32,
+            self.player.yaw,
+            self.player.pitch,
+            if self.player.on_ground { 1.0 } else { 0.0 },
+            self.player.velocity_x as f32,
+            self.player.velocity_y as f32,
+            self.player.velocity_z as f32,
+        ]
     }
 }
 
@@ -103,39 +201,222 @@ fn world_session() -> &'static Mutex<Option<WorldSession>> {
 
 fn render_assets() -> Result<&'static RenderAssets, String> {
     match RENDER_ASSETS.get_or_init(|| {
-        let catalog = TextureCatalog::load_embedded().map_err(|error| error.to_string())?;
-        let atlas = TextureAtlas::embedded_blocks(&catalog).map_err(|error| error.to_string())?;
-        let mut texture_map = BlockTextureMap::new(1);
+        let catalog = TextureCatalog::load_embedded().map_err(|e| e.to_string())?;
+        let atlas = TextureAtlas::embedded_blocks(&catalog).map_err(|e| e.to_string())?;
+        let mut map = BlockTextureMap::new(0);
 
-        // The supplied atlas has been redrawn. These first terrain indices are provisional
-        // until every legacy block face has been checked against the Alpha atlas layout.
-        texture_map.set(BlockId::STONE, 1);
-        texture_map.set(BlockId::DIRT, 2);
-        texture_map.set(BlockId::SAND, 18);
-        texture_map.set(BlockId::BEDROCK, 17);
-        texture_map.set(BlockId::COBBLESTONE, 16);
-        texture_map.set(BlockId::LOG, 20);
-        texture_map.set(BlockId::LEAVES, 52);
-        texture_map.set_face(BlockId::GRASS, BlockFace::Top, 0);
-        texture_map.set_face(BlockId::GRASS, BlockFace::Bottom, 2);
-        for face in [
-            BlockFace::East,
-            BlockFace::West,
-            BlockFace::South,
-            BlockFace::North,
-        ] {
-            texture_map.set_face(BlockId::GRASS, face, 3);
+        // Tile numbers follow the Alpha block subclasses and the 16x16 atlas layout.
+        map.set(BlockId::STONE, 1);
+        map.set(BlockId::DIRT, 2);
+        map.set(BlockId::BEDROCK, 17);
+        map.set(BlockId::COBBLESTONE, 16);
+        map.set(BlockId::PLANKS, 4);
+        map.set(BlockId::SAND, 18);
+        map.set(BlockId::GRAVEL, 19);
+        map.set(BlockId::GOLD_ORE, 32);
+        map.set(BlockId::IRON_ORE, 33);
+        map.set(BlockId::COAL_ORE, 34);
+        map.set(BlockId::LEAVES, 52);
+        map.set(BlockId::SPONGE, 48);
+        map.set(BlockId::GLASS, 49);
+        map.set(BlockId::WOOL, 64);
+        map.set(BlockId::GOLD_BLOCK, 39);
+        map.set(BlockId::IRON_BLOCK, 38);
+        map.set(BlockId::BRICKS, 7);
+        map.set(BlockId::TNT, 8);
+        map.set(BlockId::MOSS_STONE, 36);
+        map.set(BlockId::OBSIDIAN, 37);
+        map.set(BlockId::DIAMOND_ORE, 50);
+        map.set(BlockId::DIAMOND_BLOCK, 40);
+        map.set(BlockId::ICE, 67);
+        map.set(BlockId::SNOW_BLOCK, 66);
+        map.set(BlockId::CLAY, 72);
+        map.set(BlockId::JUKEBOX, 74);
+        map.set(BlockId::PUMPKIN, 102);
+        map.set(BlockId::NETHERRACK, 103);
+        map.set(BlockId::SOUL_SAND, 104);
+        map.set(BlockId::GLOWSTONE, 105);
+
+        map.set_face(BlockId::GRASS, BlockFace::Top, 0);
+        map.set_face(BlockId::GRASS, BlockFace::Bottom, 2);
+        for face in [BlockFace::East, BlockFace::West, BlockFace::South, BlockFace::North] {
+            map.set_face(BlockId::GRASS, face, 3);
         }
+
+        map.set_face(BlockId::LOG, BlockFace::Top, 21);
+        map.set_face(BlockId::LOG, BlockFace::Bottom, 21);
+        for face in [BlockFace::East, BlockFace::West, BlockFace::South, BlockFace::North] {
+            map.set_face(BlockId::LOG, face, 20);
+        }
+
+        for block in [BlockId::SLAB, BlockId::DOUBLE_SLAB] {
+            map.set_face(block, BlockFace::Top, 6);
+            map.set_face(block, BlockFace::Bottom, 6);
+            for face in [BlockFace::East, BlockFace::West, BlockFace::South, BlockFace::North] {
+                map.set_face(block, face, 5);
+            }
+        }
+
+        for (block, top, side) in [
+            (BlockId::WATER_FLOWING, 205, 206),
+            (BlockId::WATER_STILL, 205, 206),
+            (BlockId::LAVA_FLOWING, 237, 238),
+            (BlockId::LAVA_STILL, 237, 238),
+        ] {
+            map.set_face(block, BlockFace::Top, top);
+            map.set_face(block, BlockFace::Bottom, top);
+            for face in [BlockFace::East, BlockFace::West, BlockFace::South, BlockFace::North] {
+                map.set_face(block, face, side);
+            }
+            map.set_occludes(block, false);
+        }
+        map.set_occludes(BlockId::GLASS, false);
+        map.set_occludes(BlockId::LEAVES, false);
 
         Ok(RenderAssets {
             _catalog: catalog,
             atlas,
-            texture_map,
+            texture_map: map,
         })
     }) {
         Ok(assets) => Ok(assets),
         Err(error) => Err(error.clone()),
     }
+}
+
+fn find_spawn(generator: &WorldGenerator) -> BlockPos {
+    for radius in 0..=96_i32 {
+        for x in -radius..=radius {
+            for z in -radius..=radius {
+                if radius > 0 && x.abs() != radius && z.abs() != radius {
+                    continue;
+                }
+                let height = generator.terrain_height(i64::from(x), i64::from(z));
+                if height > 66 && height < WORLD_HEIGHT as i32 - 3 {
+                    return BlockPos::new(x, height + 1, z);
+                }
+            }
+        }
+    }
+    BlockPos::new(0, 66, 0)
+}
+
+fn parse_player(tags: &BTreeMap<String, Tag>) -> Option<PlayerPhysics> {
+    let pos = numeric_list(tags.get("Pos")?)?;
+    if pos.len() != 3 {
+        return None;
+    }
+    let mut player = PlayerPhysics::new(
+        pos[0],
+        pos[1] - PLAYER_EYE_HEIGHT,
+        pos[2],
+    );
+
+    if let Some(motion) = tags.get("Motion").and_then(numeric_list) {
+        if motion.len() == 3 {
+            player.velocity_x = motion[0];
+            player.velocity_y = motion[1];
+            player.velocity_z = motion[2];
+        }
+    }
+    if let Some(rotation) = tags.get("Rotation").and_then(numeric_list) {
+        if rotation.len() == 2 {
+            player.yaw = rotation[0] as f32;
+            player.pitch = rotation[1] as f32;
+        }
+    }
+    if let Some(Tag::Byte(on_ground)) = tags.get("OnGround") {
+        player.on_ground = *on_ground != 0;
+    }
+    if let Some(Tag::Float(fall_distance)) = tags.get("FallDistance") {
+        player.fall_distance = *fall_distance;
+    }
+    Some(player)
+}
+
+fn numeric_list(tag: &Tag) -> Option<Vec<f64>> {
+    let Tag::List { elements, .. } = tag else { return None };
+    elements
+        .iter()
+        .map(|element| match element {
+            Tag::Double(value) => Some(*value),
+            Tag::Float(value) => Some(f64::from(*value)),
+            Tag::Int(value) => Some(f64::from(*value)),
+            Tag::Short(value) => Some(f64::from(*value)),
+            Tag::Long(value) => Some(*value as f64),
+            _ => None,
+        })
+        .collect()
+}
+
+fn player_tags(player: &PlayerPhysics) -> BTreeMap<String, Tag> {
+    let mut tags = BTreeMap::new();
+    tags.insert(
+        "Pos".to_owned(),
+        Tag::List {
+            element_type: TagType::Double,
+            elements: vec![
+                Tag::Double(player.x),
+                Tag::Double(player.y + PLAYER_EYE_HEIGHT),
+                Tag::Double(player.z),
+            ],
+        },
+    );
+    tags.insert(
+        "Motion".to_owned(),
+        Tag::List {
+            element_type: TagType::Double,
+            elements: vec![
+                Tag::Double(player.velocity_x),
+                Tag::Double(player.velocity_y),
+                Tag::Double(player.velocity_z),
+            ],
+        },
+    );
+    tags.insert(
+        "Rotation".to_owned(),
+        Tag::List {
+            element_type: TagType::Float,
+            elements: vec![Tag::Float(player.yaw), Tag::Float(player.pitch)],
+        },
+    );
+    tags.insert("FallDistance".to_owned(), Tag::Float(player.fall_distance));
+    tags.insert("Fire".to_owned(), Tag::Short(0));
+    tags.insert("Air".to_owned(), Tag::Short(300));
+    tags.insert("OnGround".to_owned(), Tag::Byte(if player.on_ground { 1 } else { 0 }));
+    tags
+}
+
+fn update_chunk_metadata(stored: &mut StoredChunk, world_time: i64) {
+    let mut height_map = vec![0_u8; HEIGHT_MAP_LENGTH];
+    let mut sky_light = NibbleArray::new_zeroed();
+
+    for x in 0..CHUNK_SIZE {
+        for z in 0..CHUNK_SIZE {
+            let mut sky_open = true;
+            let mut column_height = 0_u8;
+            for y in (0..WORLD_HEIGHT).rev() {
+                let local = LocalBlockPos::new(x as u8, y as u8, z as u8)
+                    .expect("chunk light coordinates are valid");
+                let block = stored.chunk.get_block(local);
+                if column_height == 0 && block.blocks_sky_light() {
+                    column_height = (y + 1).min(255) as u8;
+                }
+                let light = if sky_open { 15 } else { 0 };
+                sky_light.set(local, light);
+                if block.blocks_sky_light() {
+                    sky_open = false;
+                }
+            }
+            height_map[z * CHUNK_SIZE + x] = column_height;
+        }
+    }
+
+    stored.level_data.insert("HeightMap".to_owned(), Tag::ByteArray(height_map));
+    stored.write_nibble_array("SkyLight", sky_light);
+    stored.level_data.insert("TerrainPopulated".to_owned(), Tag::Byte(1));
+    stored.level_data.insert("LastUpdate".to_owned(), Tag::Long(world_time));
+    stored.chunk.mark_saved();
 }
 
 fn throw_java_error(env: &mut JNIEnv<'_>, message: &str) {
@@ -146,11 +427,10 @@ fn make_int_array(env: &mut JNIEnv<'_>, values: &[i32]) -> jintArray {
     let length = match i32::try_from(values.len()) {
         Ok(length) => length,
         Err(_) => {
-            throw_java_error(env, "world returned too many chunk coordinates");
+            throw_java_error(env, "too many chunk positions");
             return std::ptr::null_mut();
         }
     };
-
     match env.new_int_array(length) {
         Ok(array) => {
             if let Err(error) = env.set_int_array_region(&array, 0, values) {
@@ -166,19 +446,57 @@ fn make_int_array(env: &mut JNIEnv<'_>, values: &[i32]) -> jintArray {
     }
 }
 
+fn make_float_array(env: &mut JNIEnv<'_>, values: &[f32]) -> jfloatArray {
+    let length = match i32::try_from(values.len()) {
+        Ok(length) => length,
+        Err(_) => {
+            throw_java_error(env, "player state array is too large");
+            return std::ptr::null_mut();
+        }
+    };
+    match env.new_float_array(length) {
+        Ok(array) => {
+            if let Err(error) = env.set_float_array_region(&array, 0, values) {
+                throw_java_error(env, &error.to_string());
+                return std::ptr::null_mut();
+            }
+            array.into_raw()
+        }
+        Err(error) => {
+            throw_java_error(env, &error.to_string());
+            std::ptr::null_mut()
+        }
+    }
+}
+
 #[no_mangle]
 pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeCreateWorld(
-    _env: JNIEnv<'_>,
+    mut env: JNIEnv<'_>,
     _class: JClass<'_>,
+    path: JString<'_>,
     seed: jlong,
     radius: jint,
 ) -> jboolean {
-    let session = WorldSession::new(seed, radius);
-    let mut guard = world_session()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    *guard = Some(session);
-    JNI_TRUE
+    let path: String = match env.get_string(&path) {
+        Ok(value) => value.into(),
+        Err(error) => {
+            throw_java_error(&mut env, &error.to_string());
+            return JNI_FALSE;
+        }
+    };
+    match WorldSession::open(PathBuf::from(path), seed, radius) {
+        Ok(session) => {
+            let mut guard = world_session()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            *guard = Some(session);
+            JNI_TRUE
+        }
+        Err(error) => {
+            throw_java_error(&mut env, &error);
+            JNI_FALSE
+        }
+    }
 }
 
 #[no_mangle]
@@ -193,32 +511,7 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeGetChunkPosit
         match guard.as_ref() {
             Some(session) => session.packed_positions(),
             None => {
-                throw_java_error(&mut env, "world has not been initialized");
-                return std::ptr::null_mut();
-            }
-        }
-    };
-    make_int_array(&mut env, &positions)
-}
-
-#[no_mangle]
-pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeMoveCenter(
-    mut env: JNIEnv<'_>,
-    _class: JClass<'_>,
-    delta_x: jint,
-    delta_z: jint,
-) -> jintArray {
-    let positions = {
-        let mut guard = world_session()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        match guard.as_mut() {
-            Some(session) => {
-                session.move_center(delta_x, delta_z);
-                session.packed_positions()
-            }
-            None => {
-                throw_java_error(&mut env, "world has not been initialized");
+                throw_java_error(&mut env, "world is not initialized");
                 return std::ptr::null_mut();
             }
         }
@@ -240,13 +533,12 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeBuildChunkMes
             return std::ptr::null_mut();
         }
     };
-
     let packed = {
         let guard = world_session()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let Some(session) = guard.as_ref() else {
-            throw_java_error(&mut env, "world has not been initialized");
+            throw_java_error(&mut env, "world is not initialized");
             return std::ptr::null_mut();
         };
         let position = ChunkPos::new(chunk_x, chunk_z);
@@ -254,16 +546,12 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeBuildChunkMes
             throw_java_error(&mut env, "requested chunk is not loaded");
             return std::ptr::null_mut();
         };
-
         match build_chunk_mesh(position, chunk, &assets.atlas, &assets.texture_map) {
             Ok(mesh) => {
                 let mut vertices = mesh.to_interleaved_f32();
-                let offset_x = chunk_x as f32 * CHUNK_SIZE as f32;
-                let offset_z = chunk_z as f32 * CHUNK_SIZE as f32;
                 for vertex in vertices.chunks_exact_mut(6) {
-                    vertex[0] += offset_x;
-                    vertex[2] += offset_z;
-                    // Rust atlas UVs use top-left image coordinates. OpenGL uses bottom-left.
+                    vertex[0] += chunk_x as f32 * CHUNK_SIZE as f32;
+                    vertex[2] += chunk_z as f32 * CHUNK_SIZE as f32;
                     vertex[4] = 1.0 - vertex[4];
                 }
                 vertices
@@ -274,26 +562,76 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeBuildChunkMes
             }
         }
     };
+    make_float_array(&mut env, &packed)
+}
 
-    let length = match i32::try_from(packed.len()) {
-        Ok(length) => length,
-        Err(_) => {
-            throw_java_error(&mut env, "chunk mesh is too large for a Java float array");
+#[no_mangle]
+pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeStepPlayer(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    forward: jfloat,
+    strafe: jfloat,
+    jump: jboolean,
+    yaw: jfloat,
+    pitch: jfloat,
+) -> jfloatArray {
+    let state = {
+        let mut guard = world_session()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(session) = guard.as_mut() else {
+            throw_java_error(&mut env, "world is not initialized");
+            return std::ptr::null_mut();
+        };
+        session.player.tick(&session.world, forward, strafe, jump != JNI_FALSE, yaw, pitch);
+        session.metadata.time = session.metadata.time.saturating_add(1);
+        let center = session.player.chunk_position();
+        if let Err(error) = session.stream_to(center) {
+            throw_java_error(&mut env, &error);
             return std::ptr::null_mut();
         }
+        session.player_state()
     };
+    make_float_array(&mut env, &state)
+}
 
-    match env.new_float_array(length) {
-        Ok(array) => {
-            if let Err(error) = env.set_float_array_region(&array, 0, &packed) {
-                throw_java_error(&mut env, &error.to_string());
+#[no_mangle]
+pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeGetPlayerState(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+) -> jfloatArray {
+    let state = {
+        let guard = world_session()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match guard.as_ref() {
+            Some(session) => session.player_state(),
+            None => {
+                throw_java_error(&mut env, "world is not initialized");
                 return std::ptr::null_mut();
             }
-            array.into_raw()
         }
+    };
+    make_float_array(&mut env, &state)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeSaveWorld(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+) -> jboolean {
+    let mut guard = world_session()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(session) = guard.as_mut() else {
+        throw_java_error(&mut env, "world is not initialized");
+        return JNI_FALSE;
+    };
+    match session.save_world() {
+        Ok(()) => JNI_TRUE,
         Err(error) => {
-            throw_java_error(&mut env, &error.to_string());
-            std::ptr::null_mut()
+            throw_java_error(&mut env, &error);
+            JNI_FALSE
         }
     }
 }
