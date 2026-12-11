@@ -12,7 +12,7 @@ use crate::coordinates::{ChunkPos, LocalBlockPos};
 use crate::texture::{TextureAtlas, TextureError, TextureRegion};
 use crate::{CHUNK_SIZE, WORLD_HEIGHT};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MeshVertex {
     pub position: [i32; 3],
     pub normal: [i8; 3],
@@ -76,8 +76,13 @@ pub enum MeshError {
 impl fmt::Display for MeshError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::InvalidTextureTile(error) => write!(formatter, "mesh texture mapping error: {error}"),
-            Self::InvalidLocalCoordinate => write!(formatter, "chunk mesh generated an invalid local coordinate"),
+            Self::InvalidTextureTile(error) => {
+                write!(formatter, "mesh texture mapping error: {error}")
+            }
+            Self::InvalidLocalCoordinate => write!(
+                formatter,
+                "chunk mesh generated an invalid local coordinate"
+            ),
         }
     }
 }
@@ -215,14 +220,7 @@ fn is_face_visible(chunk: &Chunk, x: i32, y: i32, z: i32, face: Face) -> bool {
     chunk.get_block(neighbour).is_air()
 }
 
-fn append_face(
-    mesh: &mut ChunkMesh,
-    x: i32,
-    y: i32,
-    z: i32,
-    face: Face,
-    region: TextureRegion,
-) {
+fn append_face(mesh: &mut ChunkMesh, x: i32, y: i32, z: i32, face: Face, region: TextureRegion) {
     let corners = face.corners(x, y, z);
     let uv = [
         [region.u_min, region.v_min],
