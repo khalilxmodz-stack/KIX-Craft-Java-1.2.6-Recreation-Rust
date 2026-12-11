@@ -79,7 +79,9 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
     }
 
     void onZoom(float scaleFactor) {
-        if (Float.isFinite(scaleFactor) && scaleFactor > 0.0f) {
+        if (!Float.isNaN(scaleFactor)
+                && !Float.isInfinite(scaleFactor)
+                && scaleFactor > 0.0f) {
             cameraDistance = clamp(cameraDistance / scaleFactor, 30.0f, 112.0f);
         }
     }
