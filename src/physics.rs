@@ -107,8 +107,8 @@ impl PlayerPhysics {
         let in_lava = self.intersects_fluid(world, false);
         let was_grounded = self.on_ground;
         let initial_ground_drag = self.ground_drag(world);
-        let ground_acceleration = GROUND_ACCELERATION
-            * (GROUND_ACCELERATION_FACTOR / initial_ground_drag.powi(3));
+        let ground_acceleration =
+            GROUND_ACCELERATION * (GROUND_ACCELERATION_FACTOR / initial_ground_drag.powi(3));
         self.move_flying(
             strafe as f64,
             forward as f64,
@@ -456,10 +456,7 @@ mod tests {
         fn speed_on(block: BlockId) -> f64 {
             let mut world = floor_world();
             let mut chunk = world.remove_chunk(ChunkPos::new(0, 0)).unwrap();
-            chunk.set_block(
-                LocalBlockPos::new(4, 0, 4).unwrap(),
-                block,
-            );
+            chunk.set_block(LocalBlockPos::new(4, 0, 4).unwrap(), block);
             world.insert_chunk(chunk);
             let mut player = PlayerPhysics::new(4.5, 1.0, 4.5);
             player.on_ground = true;
@@ -483,5 +480,4 @@ mod tests {
         }
         assert!(velocity_in(BlockId::WATER_STILL) > velocity_in(BlockId::LAVA_STILL));
     }
-
 }

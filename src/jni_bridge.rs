@@ -434,7 +434,10 @@ fn player_tags(
         },
     );
     tags.insert("FallDistance".to_owned(), Tag::Float(player.fall_distance));
-    tags.insert("Health".to_owned(), Tag::Short(player.health.round().clamp(0.0, 20.0) as i16));
+    tags.insert(
+        "Health".to_owned(),
+        Tag::Short(player.health.round().clamp(0.0, 20.0) as i16),
+    );
     tags.insert("Fire".to_owned(), Tag::Short(0));
     tags.insert("Air".to_owned(), Tag::Short(300));
     tags.insert(
@@ -719,14 +722,50 @@ mod player_tag_tests {
     fn texture_cells_match_alpha_block_face_definitions() {
         let assets = super::render_assets().expect("embedded render assets load");
         let map = &assets.texture_map;
-        assert_eq!(map.tile_for(crate::block::BlockId::STONE, crate::mesh::BlockFace::Top), 1);
-        assert_eq!(map.tile_for(crate::block::BlockId::BOOKSHELF, crate::mesh::BlockFace::Top), 4);
-        assert_eq!(map.tile_for(crate::block::BlockId::BOOKSHELF, crate::mesh::BlockFace::North), 35);
-        assert_eq!(map.tile_for(crate::block::BlockId::TNT, crate::mesh::BlockFace::Top), 9);
-        assert_eq!(map.tile_for(crate::block::BlockId::TNT, crate::mesh::BlockFace::Bottom), 10);
-        assert_eq!(map.tile_for(crate::block::BlockId::TNT, crate::mesh::BlockFace::East), 8);
-        assert_eq!(map.tile_for(crate::block::BlockId::REDSTONE_ORE, crate::mesh::BlockFace::Top), 51);
-        assert_eq!(map.tile_for(crate::block::BlockId::MOB_SPAWNER, crate::mesh::BlockFace::Top), 65);
+        assert_eq!(
+            map.tile_for(crate::block::BlockId::STONE, crate::mesh::BlockFace::Top),
+            1
+        );
+        assert_eq!(
+            map.tile_for(
+                crate::block::BlockId::BOOKSHELF,
+                crate::mesh::BlockFace::Top
+            ),
+            4
+        );
+        assert_eq!(
+            map.tile_for(
+                crate::block::BlockId::BOOKSHELF,
+                crate::mesh::BlockFace::North
+            ),
+            35
+        );
+        assert_eq!(
+            map.tile_for(crate::block::BlockId::TNT, crate::mesh::BlockFace::Top),
+            9
+        );
+        assert_eq!(
+            map.tile_for(crate::block::BlockId::TNT, crate::mesh::BlockFace::Bottom),
+            10
+        );
+        assert_eq!(
+            map.tile_for(crate::block::BlockId::TNT, crate::mesh::BlockFace::East),
+            8
+        );
+        assert_eq!(
+            map.tile_for(
+                crate::block::BlockId::REDSTONE_ORE,
+                crate::mesh::BlockFace::Top
+            ),
+            51
+        );
+        assert_eq!(
+            map.tile_for(
+                crate::block::BlockId::MOB_SPAWNER,
+                crate::mesh::BlockFace::Top
+            ),
+            65
+        );
         assert!(!map.has_mapping(crate::block::BlockId::SLAB));
     }
 
@@ -738,7 +777,10 @@ mod player_tag_tests {
         stored.set_block(torch, BlockId::TORCH);
         stored.set_block(glowstone, BlockId::GLOWSTONE);
         super::update_chunk_metadata(&mut stored, 0);
-        let saved = stored.read_nibble_array("BlockLight").expect("light data is valid").expect("BlockLight exists");
+        let saved = stored
+            .read_nibble_array("BlockLight")
+            .expect("light data is valid")
+            .expect("BlockLight exists");
         assert_eq!(saved.get(torch), 14);
         assert_eq!(saved.get(glowstone), 15);
     }

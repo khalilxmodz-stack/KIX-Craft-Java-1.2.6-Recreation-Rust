@@ -263,5 +263,4 @@ mod tests {
         assert_eq!(BlockId::PORTAL.light_emission(), 11);
         assert_eq!(BlockId::JACK_O_LANTERN.light_emission(), 15);
     }
-
 }
