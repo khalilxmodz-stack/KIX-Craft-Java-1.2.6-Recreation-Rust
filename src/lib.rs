@@ -22,6 +22,7 @@ pub mod physics;
 pub mod rng;
 pub mod storage;
 pub mod texture;
+pub mod trig;
 pub mod world;
 pub mod worldgen;
 

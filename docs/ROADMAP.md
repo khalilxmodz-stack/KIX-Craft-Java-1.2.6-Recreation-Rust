@@ -13,12 +13,18 @@
 
 ## World generation
 
-- [x] Seed-based multi-scale terrain and bedrock/surface/filler layers.
+- [x] Octave Perlin terrain density using the Alpha 5×17×5 interpolation lattice.
+- [x] Simplex climate fields and Alpha 64×64 biome lookup quantization.
+- [x] Surface replacement, sea-level water, cold-column snow and bedrock/filler layers.
 - [x] Water-filled low terrain with sea level at Y=64.
-- [x] First-pass caves.
+- [x] Cave source scan over a 17×17 neighbourhood, with a dedicated Java Random per tunnel path.
+- [ ] Verify cave path output and chunk seams against original generated seeds.
 - [x] Ore-deposit attempt counts and height ranges aligned with the Alpha population table (Dirt 20, Gravel 10, Coal 20, Iron 20, Gold 2, Redstone 8, Diamond 1).
 - [ ] Exact single-stream population RNG ordering, clay/dungeon generation, and cross-chunk feature placement.
-- [x] Water lakes and rare lava pools.
+- [x] Lake masks with boundary/liquid validation.
+- [x] Eight dungeon attempts with chest/spawner random consumption.
+- [x] Ten clay deposit attempts, limited to sand.
+- [ ] Full later population stage: biome trees, flowers, mushrooms, reeds, springs, pumpkins and edge-crossing features.
 - [ ] Reproduce the original 3D Perlin octave field and biome climate exactly.
 - [ ] Match the original feature Random call sequence and cave branching exactly.
 - [ ] Compare generated chunks against original Alpha seeds.
@@ -30,9 +36,10 @@
 - [x] Gravity, support-block friction (including ice), acceleration, air/ground drag, jump and liquid detection.
 - [x] Distinct water/lava drag and landing fall-damage threshold (`ceil(distance - 3)`).
 - [x] Persist player Health in the legacy Player NBT compound.
-- [x] Axis-separated collision against solid block bounds.
+- [x] Axis-separated collision against block-ID and metadata-selected AABB shapes.
 - [x] 0.5-block step attempt.
 - [x] Save/load player Pos, Motion, Rotation, FallDistance and OnGround.
+- [x] Persist per-block metadata through legacy Level.Data nibble arrays.
 - [ ] Tick-by-tick collision/physics comparisons against original client.
 - [ ] Ladders, knockback, swimming controls, partial block hitboxes, health UI/death/respawn and entity collisions.
 

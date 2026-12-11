@@ -215,7 +215,7 @@ impl BlockId {
                 [1.0 / 16.0, 0.0, 1.0 / 16.0],
                 [15.0 / 16.0, 1.0, 15.0 / 16.0],
             )],
-            85 => vec![BlockAabb::new([0.375, 0.0, 0.375], [0.625, 1.5, 0.625])],
+            85 => vec![BlockAabb::new([0.0, 0.0, 0.0], [1.0, 1.5, 1.0])],
             88 => vec![BlockAabb::new([0.0, 0.0, 0.0], [1.0, 14.0 / 16.0, 1.0])],
             64 | 71 => {
                 let direction = if metadata & 4 == 0 {
@@ -223,17 +223,12 @@ impl BlockId {
                 } else {
                     metadata & 3
                 };
-                let open = metadata & 4 != 0;
                 let thickness = 3.0 / 16.0;
-                let (min, max) = match (direction, open) {
-                    (0, false) => ([0.0, 0.0, 0.0], [1.0, 1.0, thickness]),
-                    (1, false) => ([1.0 - thickness, 0.0, 0.0], [1.0, 1.0, 1.0]),
-                    (2, false) => ([0.0, 0.0, 1.0 - thickness], [1.0, 1.0, 1.0]),
-                    (3, false) => ([0.0, 0.0, 0.0], [thickness, 1.0, 1.0]),
-                    (0, true) => ([1.0 - thickness, 0.0, 0.0], [1.0, 1.0, 1.0]),
-                    (1, true) => ([0.0, 0.0, 0.0], [1.0, 1.0, thickness]),
-                    (2, true) => ([0.0, 0.0, 0.0], [thickness, 1.0, 1.0]),
-                    _ => ([0.0, 0.0, 1.0 - thickness], [1.0, 1.0, 1.0]),
+                let (min, max) = match direction {
+                    0 => ([0.0, 0.0, 0.0], [1.0, 1.0, thickness]),
+                    1 => ([1.0 - thickness, 0.0, 0.0], [1.0, 1.0, 1.0]),
+                    2 => ([0.0, 0.0, 1.0 - thickness], [1.0, 1.0, 1.0]),
+                    _ => ([0.0, 0.0, 0.0], [thickness, 1.0, 1.0]),
                 };
                 vec![BlockAabb::new(min, max)]
             }
@@ -398,5 +393,20 @@ mod tests {
         assert_eq!(BlockId::GLOWING_REDSTONE_ORE.light_emission(), 9);
         assert_eq!(BlockId::PORTAL.light_emission(), 11);
         assert_eq!(BlockId::JACK_O_LANTERN.light_emission(), 15);
+    }    #[test]
+    fn fence_and_door_collision_follow_legacy_metadata_geometry() {
+        let fence = BlockId::FENCE.collision_boxes(0);
+        assert_eq!(fence.len(), 1);
+        assert_eq!(fence[0].min, [0.0, 0.0, 0.0]);
+        assert_eq!(fence[0].max, [1.0, 1.5, 1.0]);
+
+        let door_closed = BlockId::WOODEN_DOOR.collision_boxes(0)[0];
+        assert_eq!(door_closed.min, [0.0, 0.0, 0.0]);
+        assert_eq!(door_closed.max, [3.0 / 16.0, 1.0, 1.0]);
+        let door_open = BlockId::WOODEN_DOOR.collision_boxes(4)[0];
+        assert_eq!(door_open.min, [0.0, 0.0, 0.0]);
+        assert_eq!(door_open.max, [1.0, 1.0, 3.0 / 16.0]);
     }
+
+
 }

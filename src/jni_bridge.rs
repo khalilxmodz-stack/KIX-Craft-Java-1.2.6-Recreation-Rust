@@ -11,7 +11,7 @@ use jni::JNIEnv;
 
 use crate::block::BlockId;
 use crate::coordinates::{BlockPos, ChunkPos, LocalBlockPos};
-use crate::lighting::propagate_lighting;
+use crate::lighting::{propagate_lighting, LightingMap};
 use crate::mesh::{build_chunk_mesh, BlockFace, BlockTextureMap};
 use crate::nbt::{Tag, TagType};
 use crate::nibble::NibbleArray;
@@ -101,7 +101,11 @@ impl WorldSession {
         Ok(())
     }
 
-    fn save_chunk(&self, position: ChunkPos) -> Result<(), String> {
+    fn save_chunk_with_lighting(
+        &self,
+        position: ChunkPos,
+        lighting: &LightingMap,
+    ) -> Result<(), String> {
         let Some(chunk) = self.world.get_chunk(position).cloned() else {
             return Ok(());
         };
@@ -113,7 +117,6 @@ impl WorldSession {
             .unwrap_or_else(|| StoredChunk::new(position));
         stored.chunk = chunk;
         update_chunk_metadata(&mut stored, self.metadata.time);
-        let lighting = propagate_lighting(&self.world);
         if let Some(chunk_lighting) = lighting.get(&position) {
             stored.write_nibble_array("SkyLight", chunk_lighting.sky.clone());
             stored.write_nibble_array("BlockLight", chunk_lighting.block.clone());
@@ -141,17 +144,21 @@ impl WorldSession {
             })
             .collect();
 
-        for position in stale {
-            self.save_chunk(position)?;
-            self.world.remove_chunk(position);
+        if !stale.is_empty() {
+            let lighting = propagate_lighting(&self.world);
+            for position in stale {
+                self.save_chunk_with_lighting(position, &lighting)?;
+                self.world.remove_chunk(position);
+            }
         }
         self.load_area(center)
     }
 
     fn save_world(&mut self) -> Result<(), String> {
         let positions: Vec<_> = self.world.chunk_positions().collect();
+        let lighting = propagate_lighting(&self.world);
         for position in positions {
-            self.save_chunk(position)?;
+            self.save_chunk_with_lighting(position, &lighting)?;
         }
 
         let updated_player_tags = player_tags(&self.player, self.metadata.player.as_ref());

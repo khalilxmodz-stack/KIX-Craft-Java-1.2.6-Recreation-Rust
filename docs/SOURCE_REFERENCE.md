@@ -44,6 +44,19 @@ archive.
 
 The Overworld populator in `net/minecraft/client/px.java` shows 20 dirt deposits (size 32), 10 gravel deposits (size 32), 20 coal veins (size 16), 20 iron veins (size 8, Y below 64), 2 gold veins (size 8, Y below 32), 8 redstone veins (size 7, Y below 16), and 1 diamond vein (size 7, Y below 16). The Rust attempt counts and vertical bounds now follow these values, but independent per-feature random streams and local-chunk clipping still differ from the original shared population RNG and world-coordinate feature placement. The populator also places dungeons and clay deposits, which remain unimplemented.
 
+
+## Terrain, climate, cave and population observations
+
+- `px.java` constructs the terrain noise fields in order 16, 16, 8, 4, 4, 10, 16 and 8 octaves; samples the 5×17×5 density grid; interpolates it to a chunk; then applies surface replacement.
+- `z.java` and `nf.java` implement improved Perlin noise and octave accumulation. `aw.java` and `ng.java` implement 2D simplex noise. `po.java` seeds temperature, rainfall and detail fields with multipliers 9871, 39811 and 543321. `gg.java` classifies climate through a 64×64 lookup table.
+- `dl.java` seeds cave source chunks from two odd multipliers derived from the world seed and scans a 17×17 neighbourhood. `lx.java` creates a local Random per tunnel path from the source feature stream's nextLong; child paths use their own nextLong-derived streams.
+- `px.java` population order includes water lake, lava lake, eight dungeon attempts, ten clay attempts, then ore attempts: dirt 20×32, gravel 10×32, coal 20×16, iron 20×8 below Y=64, gold 2×8 below Y=32, redstone 8×7 below Y=16, and diamond 1×7 below Y=16.
+- `bv.java`, `cp.java`, `hy.java`, and `df.java` implement lake masks and validation, dungeon rooms/chests/spawners, clay deposits and ore veins. Chest loot and spawner selection consume additional Random draws.
+- `qa.java` and `fe.java` are the Oak and conifer-style tree generators. The complete biome-selected later population stage is still pending.
+- `mb.java` defines the stair collision shape; `gv.java` rotates door collision by metadata; `gd.java` uses a full-block fence footprint with 1.5-block height.
+
+The Rust implementation is independent of the decompiled source. The archive itself notes decompilation and guessed sections; compatibility still requires differential generated-seed tests and a round-trip with a user-owned Alpha world.
+
 ## What is intentionally not copied
 
 The Java files and PNG assets from the archive are not copied into this public Rust repository.

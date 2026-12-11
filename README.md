@@ -18,15 +18,24 @@ The default Android save location is getFilesDir()/worlds/AlphaWorld. The format
 
 ## World generation
 
-The Rust generator currently has:
-- Seeded multi-scale value-noise terrain with a 128-block vertical limit.
-- Sea level at Y=64, water-filled low terrain, and variable bedrock depth.
-- First-pass tunnel caves.
-- Deposit attempt counts and vertical ranges aligned to the Alpha population table: dirt 20×32, gravel 10×32, coal 20×16, iron 20×8 below Y=64, gold 2×8 below Y=32, redstone 8×7 below Y=16, and diamond 1×7 below Y=16. The current feature RNG streams and cross-chunk placement are still not bit-for-bit Alpha.
-- Water lakes and rare lava pools.
-- Simple deterministic trees.
+The Rust generator now contains an independent port of the main Alpha terrain and climate pipeline:
+- Original terrain noise construction order: octave Perlin fields of 16, 16, 8, 4, 4, 10, 16 and 8 octaves.
+- A 5×17×5 density lattice interpolated into the 16×128×16 chunk volume.
+- 2D simplex climate fields for temperature, rainfall and detail, seeded with the original multipliers (9871, 39811 and 543321), then quantized through the 64×64 Alpha biome lookup.
+- Alpha surface replacement, sea level at Y=64, water below sea level, cold-column snow layer and bedrock.
+- Java 48-bit Random streams; cave source chunks are sampled across a 17×17 neighbourhood and every tunnel path starts its own Random from the source feature stream's nextLong.
+- Population order for water/lava lakes, eight dungeon attempts, ten clay attempts and the dirt/gravel/coal/iron/gold/redstone/diamond deposits with the reference attempt counts and vertical ranges. Dungeon chest loot and spawner selection also consume their Random draws.
 
-A 48-bit Java-compatible random-number generator is included for feature decisions. The terrain field is still an independent value-noise implementation, not the original Alpha 3D Perlin/biome pipeline. Cave paths, feature RNG call ordering, climate, and structures are not yet bit-for-bit identical to the original game.
+Exact parity is not claimed yet. Missing or approximate pieces include the complete later population stage (biome-selected trees, flowers, mushrooms, reeds, springs and other plants), feature structures/veins that cross chunk edges, exact TrigLookup rounding in every algorithm, and differential comparisons over known Alpha seeds.
+
+## Metadata, block shapes and lighting
+
+- Chunk `Level.Data` nibbles are loaded, retained and written back through the legacy GZip/NBT chunk store.
+- Collision selects local AABB shapes using block ID and four-bit metadata for slabs, stairs, farmland, pressure plates, snow layers, cactus, fences, soul sand and orientation-dependent doors.
+- Alpha block light sources are written into the `BlockLight` nibble array. Sky light and block light are propagated through six neighbours with per-block opacity attenuation, including loaded chunk boundaries.
+- Lighting is calculated once for a save/stream batch rather than recalculated separately for every chunk.
+
+Remaining work includes a source-verified shape for every special block and tile entity, block updates that trigger incremental relighting, and light data for unloaded chunks.
 
 ## Player and collision
 
@@ -81,7 +90,7 @@ GitHub Actions cross-compiles the Rust library, builds the Android debug APK and
 
 ## Known gaps
 
-- Exact Alpha noise/biome generation and original feature RNG call sequence.
+- Complete later Alpha population stage and differential tests of generated chunks against the original client.
 - Block-light source levels are now written to the legacy `BlockLight` nibble array for lava, torch, fire, lit furnace, glowing redstone ore, redstone torch, glowstone, portal and jack-o-lantern. Spatial light propagation and attenuation are still missing.
 - Full block registry rendering, non-cube models, animated fluids and particles.
 - Player environment details: water/lava immersion behaviour, ladder climbing, fall damage, item/entity interactions.

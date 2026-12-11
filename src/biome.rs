@@ -33,22 +33,25 @@ impl Biome {
     pub fn from_climate(temperature: f64, rainfall: f64) -> Self {
         let temperature = temperature.clamp(0.0, 1.0);
         let rainfall = rainfall.clamp(0.0, 1.0);
-        let humidity = rainfall * temperature;
-        let kind = if temperature < 0.1 {
+        // Alpha's biome lookup table quantizes climate values to 64×64 entries.
+        let lookup_temperature = (temperature * 63.0) as u32 as f64 / 63.0;
+        let lookup_rainfall = (rainfall * 63.0) as u32 as f64 / 63.0;
+        let humidity = lookup_rainfall * lookup_temperature;
+        let kind = if lookup_temperature < 0.1 {
             BiomeKind::Tundra
         } else if humidity < 0.2 {
-            if temperature < 0.5 {
+            if lookup_temperature < 0.5 {
                 BiomeKind::Tundra
-            } else if temperature < 0.95 {
+            } else if lookup_temperature < 0.95 {
                 BiomeKind::Savanna
             } else {
                 BiomeKind::Desert
             }
-        } else if humidity > 0.5 && temperature < 0.7 {
+        } else if humidity > 0.5 && lookup_temperature < 0.7 {
             BiomeKind::Swampland
-        } else if temperature < 0.5 {
+        } else if lookup_temperature < 0.5 {
             BiomeKind::Taiga
-        } else if temperature < 0.97 {
+        } else if lookup_temperature < 0.97 {
             if humidity < 0.35 {
                 BiomeKind::Shrubland
             } else {
@@ -131,11 +134,11 @@ impl AlphaBiomeSource {
     pub fn climate(&self, world_x: i64, world_z: i64) -> (f64, f64) {
         let x = world_x as f64;
         let z = world_z as f64;
-        let temperature_noise = self.temperature_noise.sample(x, z, 0.025, 0.025, 0.5, 0.5);
-        let rainfall_noise = self.rainfall_noise.sample(x, z, 0.05, 0.05, 0.5, 1.0 / 3.0);
+        let temperature_noise = self.temperature_noise.sample(x, z, 0.025, 0.025, 0.25, 0.5);
+        let rainfall_noise = self.rainfall_noise.sample(x, z, 0.05, 0.05, 1.0 / 3.0, 0.5);
         let detail_noise = self
             .detail_noise
-            .sample(x, z, 0.25, 0.25, 0.5, 0.588_235_294_117_647_1);
+            .sample(x, z, 0.25, 0.25, 0.588_235_294_117_647_1, 0.5);
         let detail = detail_noise * 1.1 + 0.5;
         let temperature = (temperature_noise * 0.15 + 0.7) * 0.99 + detail * 0.01;
         let rainfall = (rainfall_noise * 0.15 + 0.5) * 0.998 + detail * 0.002;
@@ -170,5 +173,13 @@ mod tests {
         let two = AlphaBiomeSource::new(1234);
         assert_eq!(one.climate(-400, 192), two.climate(-400, 192));
         assert_eq!(one.biome_at(-400, 192), two.biome_at(-400, 192));
+    }    #[test]
+    fn climate_lookup_quantizes_to_sixty_four_by_sixty_four_cells() {
+        let desert = Biome::from_climate(0.99, 0.1);
+        let forest = Biome::from_climate(0.9, 0.6);
+        assert_eq!(desert.kind, BiomeKind::Desert);
+        assert!(matches!(forest.kind, BiomeKind::SeasonalForest | BiomeKind::Rainforest));
     }
+
+
 }

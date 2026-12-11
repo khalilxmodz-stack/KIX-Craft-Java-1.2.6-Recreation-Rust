@@ -204,7 +204,8 @@ mod tests {
 
         let lights = propagate_lighting(&world);
         let data = &lights[&ChunkPos::new(0, 0)];
-        assert_eq!(data.sky.get(LocalBlockPos::new(8, 32, 8).unwrap()), 12);
+        assert_eq!(data.sky.get(LocalBlockPos::new(8, 32, 8).unwrap()), 0);
+        assert_eq!(data.block.get(LocalBlockPos::new(8, 32, 8).unwrap()), 11);
         assert_eq!(data.block.get(LocalBlockPos::new(8, 33, 8).unwrap()), 0);
     }
 
@@ -219,4 +220,16 @@ mod tests {
         assert_eq!(lights.len(), 1);
         assert!(!lights.contains_key(&ChunkPos::new(1, 0)));
     }
+    #[test]
+    fn water_reduces_direct_sky_light_by_three() {
+        let mut world = World::new();
+        let mut chunk = Chunk::new(ChunkPos::new(0, 0));
+        let water = LocalBlockPos::new(8, 100, 8).unwrap();
+        chunk.set_block(water, BlockId::WATER_STILL);
+        world.insert_chunk(chunk);
+
+        let lights = propagate_lighting(&world);
+        assert_eq!(lights[&ChunkPos::new(0, 0)].sky.get(water), 12);
+    }
+
 }

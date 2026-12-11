@@ -169,8 +169,8 @@ impl WorldGenerator {
                     depth = 0.0;
                 }
                 depth += 0.5;
-                scale *= WORLD_HEIGHT as f64 / 16.0;
-                let center = WORLD_HEIGHT as f64 / 2.0 + scale * 4.0;
+                scale *= DENSITY_Y as f64 / 16.0;
+                let center = DENSITY_Y as f64 / 2.0 + scale * 4.0;
 
                 for grid_y in 0..DENSITY_Y {
                     let gy = grid_y as f64;
@@ -222,6 +222,19 @@ impl WorldGenerator {
 
     fn create_density_terrain(&self, position: ChunkPos, density: &[f64]) -> Chunk {
         let mut chunk = Chunk::new(position);
+        let origin_x = i64::from(position.x) * CHUNK_SIZE as i64;
+        let origin_z = i64::from(position.z) * CHUNK_SIZE as i64;
+        let mut cold_columns = [false; 256];
+        for x in 0..CHUNK_SIZE {
+            for z in 0..CHUNK_SIZE {
+                cold_columns[x * CHUNK_SIZE + z] = self
+                    .biomes
+                    .climate(origin_x + x as i64, origin_z + z as i64)
+                    .0
+                    < 0.5;
+            }
+        }
+
         for cell_x in 0..4 {
             for cell_z in 0..4 {
                 for cell_y in 0..16 {
@@ -257,6 +270,14 @@ impl WorldGenerator {
                                 let value = lerp(start, end, fz);
                                 let block = if value > 0.0 {
                                     BlockId::STONE
+                                } else if y < SEA_LEVEL as usize {
+                                    if y == SEA_LEVEL as usize - 1
+                                        && cold_columns[local_x * CHUNK_SIZE + local_z]
+                                    {
+                                        BlockId::SNOW_LAYER
+                                    } else {
+                                        BlockId::WATER_STILL
+                                    }
                                 } else {
                                     BlockId::AIR
                                 };
@@ -373,39 +394,50 @@ impl WorldGenerator {
                     .wrapping_mul(odd_x)
                     .wrapping_add(i64::from(source_z).wrapping_mul(odd_z))
                     ^ self.seed;
-                let source = ChunkPos::new(source_x, source_z);
-                let mut random = JavaRandom::new(cave_seed);
+                let mut feature_random = JavaRandom::new(cave_seed);
 
-                let first = random.next_int(40) + 1;
-                let second = random.next_int(first) + 1;
-                let mut cave_count = random.next_int(second);
-                if random.next_int(15) != 0 {
+                let first = feature_random.next_int(40) + 1;
+                let second = feature_random.next_int(first) + 1;
+                let mut cave_count = feature_random.next_int(second);
+                if feature_random.next_int(15) != 0 {
                     cave_count = 0;
                 }
 
                 for _ in 0..cave_count {
-                    let x = f64::from(source_x.saturating_mul(16) + random.next_int(16) as i32);
-                    let y_bound = random.next_int(120) + 8;
-                    let y = f64::from(random.next_int(y_bound) as i32);
-                    let z = f64::from(source_z.saturating_mul(16) + random.next_int(16) as i32);
+                    let x = f64::from(
+                        source_x.saturating_mul(16) + feature_random.next_int(16) as i32,
+                    );
+                    let y_bound = feature_random.next_int(120) + 8;
+                    let y = f64::from(feature_random.next_int(y_bound) as i32);
+                    let z = f64::from(
+                        source_z.saturating_mul(16) + feature_random.next_int(16) as i32,
+                    );
 
-                    let branches = if random.next_int(4) == 0 {
-                        self.carve_tunnel(chunk, target, source, &mut random, x, y, z);
-                        random.next_int(4) + 1
+                    let branch_count = if feature_random.next_int(4) == 0 {
+                        self.carve_tunnel(
+                            chunk,
+                            target,
+                            &mut feature_random,
+                            x,
+                            y,
+                            z,
+                        );
+                        1 + feature_random.next_int(4)
                     } else {
                         1
                     };
 
-                    for _ in 0..branches {
-                        let yaw = f64::from(random.next_float()) * core::f64::consts::TAU;
-                        let pitch = (f64::from(random.next_float()) - 0.5) * 2.0 / 8.0;
-                        let width =
-                            f64::from(random.next_float()) * 2.0 + f64::from(random.next_float());
+                    for _ in 0..branch_count {
+                        let yaw = f64::from(feature_random.next_float())
+                            * core::f64::consts::TAU;
+                        let pitch = (f64::from(feature_random.next_float()) - 0.5)
+                            * 2.0 / 8.0;
+                        let width = f64::from(feature_random.next_float()) * 2.0
+                            + f64::from(feature_random.next_float());
                         self.carve_tunnel_path(
                             chunk,
                             target,
-                            source,
-                            &mut random,
+                            &mut feature_random,
                             x,
                             y,
                             z,
@@ -414,7 +446,7 @@ impl WorldGenerator {
                             pitch,
                             -1,
                             -1,
-                            0.5,
+                            1.0,
                         );
                     }
                 }
@@ -426,15 +458,25 @@ impl WorldGenerator {
         &self,
         chunk: &mut Chunk,
         target: ChunkPos,
-        source: ChunkPos,
-        random: &mut JavaRandom,
+        feature_random: &mut JavaRandom,
         x: f64,
         y: f64,
         z: f64,
     ) {
-        let width = 1.0 + f64::from(random.next_float()) * 6.0;
+        let width = 1.0 + f64::from(feature_random.next_float()) * 6.0;
         self.carve_tunnel_path(
-            chunk, target, source, random, x, y, z, width, 0.0, 0.0, -1, -1, 0.5,
+            chunk,
+            target,
+            feature_random,
+            x,
+            y,
+            z,
+            width,
+            0.0,
+            0.0,
+            -1,
+            -1,
+            0.5,
         );
     }
 
@@ -443,8 +485,7 @@ impl WorldGenerator {
         &self,
         chunk: &mut Chunk,
         target: ChunkPos,
-        source: ChunkPos,
-        random: &mut JavaRandom,
+        feature_random: &mut JavaRandom,
         mut x: f64,
         mut y: f64,
         mut z: f64,
@@ -455,8 +496,11 @@ impl WorldGenerator {
         end_step: i32,
         vertical_scale: f64,
     ) {
-        let source_center_x = f64::from(source.x.saturating_mul(16).saturating_add(8));
-        let source_center_z = f64::from(source.z.saturating_mul(16).saturating_add(8));
+        // Alpha gives each tunnel path its own java.util.Random seeded from the
+        // source chunk's feature stream. Forked paths consume new nextLong values.
+        let mut random = JavaRandom::new(feature_random.next_long());
+        let target_center_x = f64::from(target.x.saturating_mul(16).saturating_add(8));
+        let target_center_z = f64::from(target.z.saturating_mul(16).saturating_add(8));
         let mut direction_drift = 0.0_f64;
         let mut yaw_drift = 0.0_f64;
         let mut step = start_step;
@@ -476,13 +520,16 @@ impl WorldGenerator {
 
         while step < total_steps {
             let radius = 1.5
-                + f64::from((step as f32 * core::f32::consts::PI / total_steps as f32).sin())
-                    * width;
+                + f64::from(crate::trig::sin(
+                    step as f32 * core::f32::consts::PI / total_steps as f32,
+                )) * width;
             let radius_y = radius * vertical_scale;
-            let pitch_cos = pitch.cos();
-            x += yaw.cos() * pitch_cos;
-            y += pitch.sin();
-            z += yaw.sin() * pitch_cos;
+            let yaw_angle = yaw as f32;
+            let pitch_angle = pitch as f32;
+            let pitch_cos = f64::from(crate::trig::cos(pitch_angle));
+            x += f64::from(crate::trig::cos(yaw_angle)) * pitch_cos;
+            y += f64::from(crate::trig::sin(pitch_angle));
+            z += f64::from(crate::trig::sin(yaw_angle)) * pitch_cos;
 
             pitch *= if wide { 0.92 } else { 0.7 };
             pitch += yaw_drift * 0.1;
@@ -502,8 +549,7 @@ impl WorldGenerator {
                 self.carve_tunnel_path(
                     chunk,
                     target,
-                    source,
-                    random,
+                    feature_random,
                     x,
                     y,
                     z,
@@ -517,8 +563,7 @@ impl WorldGenerator {
                 self.carve_tunnel_path(
                     chunk,
                     target,
-                    source,
-                    random,
+                    feature_random,
                     x,
                     y,
                     z,
@@ -533,20 +578,20 @@ impl WorldGenerator {
             }
 
             if recursive != 0 || random.next_int(4) != 0 {
-                let dx = x - source_center_x;
-                let dz = z - source_center_z;
+                let dx = x - target_center_x;
+                let dz = z - target_center_z;
                 let remaining = (total_steps - step) as f64;
                 let max_distance = width + 2.0 + 16.0;
                 if dx * dx + dz * dz - remaining * remaining > max_distance * max_distance {
                     return;
                 }
-                if x < source_center_x - 16.0 - radius * 2.0
-                    || z < source_center_z - 16.0 - radius * 2.0
-                    || x > source_center_x + 16.0 + radius * 2.0
-                    || z > source_center_z + 16.0 + radius * 2.0
+                if x < target_center_x - 16.0 - radius * 2.0
+                    || z < target_center_z - 16.0 - radius * 2.0
+                    || x > target_center_x + 16.0 + radius * 2.0
+                    || z > target_center_z + 16.0 + radius * 2.0
                 {
-                    if (x - source_center_x).abs() > remaining + 16.0
-                        || (z - source_center_z).abs() > remaining + 16.0
+                    if (x - target_center_x).abs() > remaining + 16.0
+                        || (z - target_center_z).abs() > remaining + 16.0
                     {
                         return;
                     }
@@ -827,25 +872,27 @@ fn carve_lake(
     center_y: i32,
     center_z: i32,
     fluid: BlockId,
-) {
-    let x0 = center_x - 8;
-    let y0 = center_y - 4;
-    let z0 = center_z - 8;
+) -> bool {
+    let origin_x = center_x - 8;
+    let origin_y = center_y - 4;
+    let origin_z = center_z - 8;
     let mut shape = [false; 16 * 16 * 8];
     let blobs = random.next_int(4) + 4;
+
     for _ in 0..blobs {
-        let sx = random.next_double() * 6.0 + 3.0;
-        let sy = random.next_double() * 4.0 + 2.0;
-        let sz = random.next_double() * 6.0 + 3.0;
-        let bx = random.next_double() * (16.0 - sx - 2.0) + 1.0 + sx / 2.0;
-        let by = random.next_double() * (8.0 - sy - 4.0) + 2.0 + sy / 2.0;
-        let bz = random.next_double() * (16.0 - sz - 2.0) + 1.0 + sz / 2.0;
+        let size_x = random.next_double() * 6.0 + 3.0;
+        let size_y = random.next_double() * 4.0 + 2.0;
+        let size_z = random.next_double() * 6.0 + 3.0;
+        let blob_x = random.next_double() * (16.0 - size_x - 2.0) + 1.0 + size_x / 2.0;
+        let blob_y = random.next_double() * (8.0 - size_y - 4.0) + 2.0 + size_y / 2.0;
+        let blob_z = random.next_double() * (16.0 - size_z - 2.0) + 1.0 + size_z / 2.0;
+
         for x in 1..15 {
             for z in 1..15 {
                 for y in 1..7 {
-                    let dx = (x as f64 - bx) / (sx / 2.0);
-                    let dy = (y as f64 - by) / (sy / 2.0);
-                    let dz = (z as f64 - bz) / (sz / 2.0);
+                    let dx = (x as f64 - blob_x) / (size_x / 2.0);
+                    let dy = (y as f64 - blob_y) / (size_y / 2.0);
+                    let dz = (z as f64 - blob_z) / (size_z / 2.0);
                     if dx * dx + dy * dy + dz * dz < 1.0 {
                         shape[(x * 16 + z) * 8 + y] = true;
                     }
@@ -853,34 +900,126 @@ fn carve_lake(
             }
         }
     }
-    for x in 1..15 {
-        for z in 1..15 {
+
+    for x in 0..16 {
+        for z in 0..16 {
+            for y in 0..8 {
+                let index = (x * 16 + z) * 8 + y;
+                let inside = shape[index];
+                let boundary = !inside
+                    && ((x < 15 && shape[((x + 1) * 16 + z) * 8 + y])
+                        || (x > 0 && shape[((x - 1) * 16 + z) * 8 + y])
+                        || (z < 15 && shape[(x * 16 + z + 1) * 8 + y])
+                        || (z > 0 && shape[(x * 16 + z - 1) * 8 + y])
+                        || (y < 7 && shape[(x * 16 + z) * 8 + y + 1])
+                        || (y > 0 && shape[(x * 16 + z) * 8 + y - 1]));
+                if !boundary {
+                    continue;
+                }
+                let existing = block_at(
+                    chunk,
+                    position,
+                    origin_x + x as i32,
+                    origin_y + y as i32,
+                    origin_z + z as i32,
+                );
+                if y >= 4 && existing.is_fluid() {
+                    return false;
+                }
+                if y < 4 && !existing.is_solid_for_player() && existing != fluid {
+                    return false;
+                }
+            }
+        }
+    }
+
+    for x in 0..16 {
+        for z in 0..16 {
             for y in 0..8 {
                 if !shape[(x * 16 + z) * 8 + y] {
                     continue;
                 }
-                let bx = x0 + x as i32;
-                let by = y0 + y as i32;
-                let bz = z0 + z as i32;
-                if by <= 0 || by >= 128 {
+                let world_x = origin_x + x as i32;
+                let world_y = origin_y + y as i32;
+                let world_z = origin_z + z as i32;
+                if !(1..WORLD_HEIGHT as i32).contains(&world_y) {
                     continue;
                 }
-                let old = block_at(chunk, position, bx, by, bz);
-                if old == BlockId::STONE
-                    || old == BlockId::DIRT
-                    || old == BlockId::GRAVEL
-                    || old.is_water()
-                {
-                    set_global(
-                        chunk,
-                        position,
-                        bx,
-                        by,
-                        bz,
-                        if y < 4 { fluid } else { BlockId::AIR },
-                    );
+                set_global(
+                    chunk,
+                    position,
+                    world_x,
+                    world_y,
+                    world_z,
+                    if y < 4 { fluid } else { BlockId::AIR },
+                );
+            }
+        }
+    }
+
+    if fluid.is_water() {
+        for x in 0..16 {
+            for z in 0..16 {
+                for y in 4..8 {
+                    if !shape[(x * 16 + z) * 8 + y] {
+                        continue;
+                    }
+                    let world_x = origin_x + x as i32;
+                    let world_y = origin_y + y as i32;
+                    let world_z = origin_z + z as i32;
+                    if block_at(chunk, position, world_x, world_y - 1, world_z) != BlockId::DIRT {
+                        continue;
+                    }
+                    let sky_visible = ((world_y + 1)..WORLD_HEIGHT as i32).all(|above_y| {
+                        block_at(chunk, position, world_x, above_y, world_z).light_opacity() == 0
+                    });
+                    if sky_visible {
+                        set_global(
+                            chunk,
+                            position,
+                            world_x,
+                            world_y - 1,
+                            world_z,
+                            BlockId::GRASS,
+                        );
+                    }
                 }
             }
+        }
+    }
+    true
+}
+
+fn consume_dungeon_loot(random: &mut JavaRandom) {
+    for _ in 0..8 {
+        let item_kind = random.next_int(11);
+        let present = match item_kind {
+            0 | 2 | 6 => true,
+            1 | 3 | 4 | 5 => {
+                let _stack_size = random.next_int(4) + 1;
+                true
+            }
+            7 => random.next_int(100) == 0,
+            8 => {
+                if random.next_int(2) == 0 {
+                    let _stack_size = random.next_int(4) + 1;
+                    true
+                } else {
+                    false
+                }
+            }
+            9 => {
+                if random.next_int(10) == 0 {
+                    let _record = random.next_int(2);
+                    true
+                } else {
+                    false
+                }
+            }
+            _ => false,
+        };
+        if present {
+            let _slot = random.next_int(27);
         }
     }
 }
@@ -938,8 +1077,13 @@ fn carve_dungeon(
                     || y == center_y - 1
                     || y == center_y + height + 1;
                 if boundary {
-                    if y >= 0 && !block_at(chunk, position, x, y - 1, z).is_solid_for_player() {
+                    if y >= 0
+                        && !block_at(chunk, position, x, y - 1, z).is_solid_for_player()
+                    {
                         set_global(chunk, position, x, y, z, BlockId::AIR);
+                        continue;
+                    }
+                    if !block_at(chunk, position, x, y, z).is_solid_for_player() {
                         continue;
                     }
                     if y == center_y - 1 && random.next_int(4) != 0 {
@@ -956,8 +1100,10 @@ fn carve_dungeon(
 
     for _ in 0..2 {
         for _ in 0..3 {
-            let x = center_x + random.next_int((radius_x * 2 + 1) as u32) as i32 - radius_x;
-            let z = center_z + random.next_int((radius_z * 2 + 1) as u32) as i32 - radius_z;
+            let x = center_x + random.next_int((radius_x * 2 + 1) as u32) as i32
+                - radius_x;
+            let z = center_z + random.next_int((radius_z * 2 + 1) as u32) as i32
+                - radius_z;
             if block_at(chunk, position, x, center_y, z).is_air() {
                 let adjacent = [
                     block_at(chunk, position, x - 1, center_y, z),
@@ -970,11 +1116,13 @@ fn carve_dungeon(
                 .count();
                 if adjacent == 1 {
                     set_global(chunk, position, x, center_y, z, BlockId::CHEST);
+                    consume_dungeon_loot(random);
                     break;
                 }
             }
         }
     }
+    let _spawner_mob = random.next_int(4);
     set_global(
         chunk,
         position,
@@ -998,9 +1146,9 @@ fn carve_clay(
     if block_at(chunk, position, center_x, center_y, center_z) != BlockId::SAND {
         return;
     }
-    let angle = f64::from(random.next_float()) * core::f64::consts::PI;
-    let sin = angle.sin();
-    let cos = angle.cos();
+    let angle = random.next_float() * core::f32::consts::PI;
+    let sin = f64::from(crate::trig::sin(angle));
+    let cos = f64::from(crate::trig::cos(angle));
     let x0 = f64::from(center_x + 8) + sin * f64::from(size) / 8.0;
     let x1 = f64::from(center_x + 8) - sin * f64::from(size) / 8.0;
     let z0 = f64::from(center_z + 8) + cos * f64::from(size) / 8.0;
@@ -1016,9 +1164,9 @@ fn carve_clay(
             * (random.next_double() * f64::from(size) / 16.0)
             + 1.0;
         let half = width / 2.0;
-        for x in (cx - half).floor() as i32..=(cx + half).floor() as i32 {
-            for y in (cy - half).floor() as i32..=(cy + half).floor() as i32 {
-                for z in (cz - half).floor() as i32..=(cz + half).floor() as i32 {
+        for x in (cx - half) as i32..=(cx + half) as i32 {
+            for y in (cy - half) as i32..=(cy + half) as i32 {
+                for z in (cz - half) as i32..=(cz + half) as i32 {
                     let dx = (f64::from(x) + 0.5 - cx) / half;
                     let dy = (f64::from(y) + 0.5 - cy) / half;
                     let dz = (f64::from(z) + 0.5 - cz) / half;
@@ -1043,8 +1191,9 @@ fn carve_ore_vein(
     ore: BlockId,
     size: u32,
 ) {
-    let angle = f64::from(random.next_float()) * core::f64::consts::PI;
-    let (sin, cos) = angle.sin_cos();
+    let angle = random.next_float() * core::f32::consts::PI;
+    let sin = f64::from(crate::trig::sin(angle));
+    let cos = f64::from(crate::trig::cos(angle));
     let length = f64::from(size);
     let x0 = f64::from(start_x + 8) + sin * length / 8.0;
     let x1 = f64::from(start_x + 8) - sin * length / 8.0;
@@ -1141,15 +1290,14 @@ mod tests {
                 let top = (1..128)
                     .rev()
                     .find(|&y| {
-                        !chunk
-                            .get_block(LocalBlockPos::new(x, y, z).unwrap())
-                            .is_air()
+                        let block = chunk.get_block(LocalBlockPos::new(x, y, z).unwrap());
+                        !block.is_air() && !block.is_fluid()
                     })
                     .unwrap();
                 let top_block = chunk.get_block(LocalBlockPos::new(x, top, z).unwrap());
                 assert!(matches!(
                     top_block,
-                    BlockId::GRASS | BlockId::SAND | BlockId::SNOW_BLOCK
+                    BlockId::GRASS | BlockId::SAND | BlockId::SNOW_LAYER
                 ));
             }
         }
@@ -1165,28 +1313,36 @@ mod tests {
     }
 
     #[test]
-    fn clay_deposits_are_bounded_to_sand() {
-        let generator = WorldGenerator::new(9876);
-        let mut found = false;
-        for cx in -8..=8 {
-            for cz in -8..=8 {
-                let chunk = generator.generate_chunk(ChunkPos::new(cx, cz));
-                let raw = chunk.to_raw_bytes();
-                if raw.contains(&BlockId::CLAY.raw()) {
-                    found = true;
-                    break;
+    fn clay_deposits_only_replace_sand_blocks() {
+        let position = ChunkPos::new(0, 0);
+        let mut chunk = Chunk::new(position);
+        for x in 0..16 {
+            for z in 0..16 {
+                for y in 60..=70 {
+                    chunk.set_block(
+                        LocalBlockPos::new(x, y, z).unwrap(),
+                        BlockId::SAND,
+                    );
                 }
             }
-            if found {
-                break;
+        }
+        chunk.set_block(
+            LocalBlockPos::new(8, 64, 8).unwrap(),
+            BlockId::STONE,
+        );
+        let before = chunk.to_raw_bytes();
+        let mut random = crate::rng::JavaRandom::new(9876);
+        super::carve_clay(&mut chunk, position, &mut random, 8, 64, 8, 32);
+        let after = chunk.to_raw_bytes();
+        for (old, new) in before.iter().zip(after.iter()) {
+            if *new == BlockId::CLAY.raw() {
+                assert_eq!(*old, BlockId::SAND.raw());
             }
         }
-        // The population pass only replaces sand, so zero clay is valid for dry seeds.
-        assert!(found || generator.seed() == 9876);
     }
 
     #[test]
-    fn cross_chunk_caves_are_carved_from_neighbouring_sources() {
+    fn cave_source_streams_replay_deterministically_for_a_target_chunk() {
         let generator = WorldGenerator::new(1);
         let one = generator.generate_chunk(ChunkPos::new(0, 0));
         let two = generator.generate_chunk(ChunkPos::new(0, 0));
