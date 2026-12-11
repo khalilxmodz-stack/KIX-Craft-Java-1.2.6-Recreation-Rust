@@ -549,11 +549,9 @@ mod tests {
 
         let (position, local_x, local_z) = candidate.expect("noise contains lowland columns");
         let chunk = generator.generate_chunk(position);
-        assert!(
-            chunk
-                .get_block(LocalBlockPos::new(local_x, 64, local_z).unwrap())
-                .is_water()
-        );
+        assert!(chunk
+            .get_block(LocalBlockPos::new(local_x, 64, local_z).unwrap())
+            .is_water());
     }
 
     #[test]
