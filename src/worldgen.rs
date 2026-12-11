@@ -45,7 +45,8 @@ impl WorldGenerator {
                 let world_z = origin_z + local_z as i64;
                 let height = self.terrain_height(world_x, world_z);
                 let beach = height <= SEA_LEVEL + 2;
-                let bedrock_depth = 1 + (hash(self.seed ^ 0x0BED_20C6, world_x, world_z) % 5) as i32;
+                let bedrock_depth =
+                    1 + (hash(self.seed ^ 0x0BED_20C6, world_x, world_z) % 5) as i32;
 
                 for y in 0..=height {
                     let block = if y < bedrock_depth {
