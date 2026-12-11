@@ -1,0 +1,17 @@
+[package]
+name = "kixcraft-core"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+description = "An independent Rust reimplementation targeting Minecraft Java Alpha v1.2.6 compatibility"
+license = "MIT"
+repository = "https://github.com/khalilxmodz-stack/KIX-Craft-Java-1.2.6-Recreation-Rust"
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = "warn"

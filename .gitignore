@@ -1,0 +1,14 @@
+/target/
+/build/
+/dist/
+.gradle/
+.idea/
+.vscode/
+*.apk
+*.aab
+*.so
+*.dylib
+*.dll
+*.exe
+.DS_Store
+Thumbs.db
