@@ -6,6 +6,8 @@ import android.os.Bundle;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ScaleGestureDetector;
+import android.view.GestureDetector;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 import android.opengl.GLSurfaceView;
@@ -15,6 +17,8 @@ public final class MainActivity extends Activity {
     private KixGlRenderer renderer;
     private float previousTouchX;
     private float previousTouchY;
+    private ScaleGestureDetector scaleGestureDetector;
+    private GestureDetector gestureDetector;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -35,13 +39,35 @@ public final class MainActivity extends Activity {
         renderer = new KixGlRenderer(this);
         glSurfaceView.setRenderer(renderer);
         glSurfaceView.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
+        scaleGestureDetector = new ScaleGestureDetector(this,
+                new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                    @Override
+                    public boolean onScale(ScaleGestureDetector detector) {
+                        final float factor = detector.getScaleFactor();
+                        glSurfaceView.queueEvent(() -> renderer.onZoom(factor));
+                        return true;
+                    }
+                });
+        gestureDetector = new GestureDetector(this,
+                new GestureDetector.SimpleOnGestureListener() {
+                    @Override
+                    public boolean onDown(MotionEvent event) {
+                        return true;
+                    }
+
+                    @Override
+                    public boolean onDoubleTap(MotionEvent event) {
+                        glSurfaceView.queueEvent(renderer::resetCamera);
+                        return true;
+                    }
+                });
         glSurfaceView.setOnTouchListener(this::handleTouch);
         root.addView(glSurfaceView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
 
         TextView overlay = new TextView(this);
-        overlay.setText("KIX CRAFT  |  OPENGL ES 2.0  |  9 CHUNKS\nDrag to rotate camera");
+        overlay.setText("KIX CRAFT  |  OPENGL ES 2.0  |  9 CHUNKS\nDrag: rotate  •  Pinch: zoom  •  Double tap: reset");
         overlay.setTextColor(Color.WHITE);
         overlay.setTextSize(12.0f);
         overlay.setPadding(14, 10, 14, 10);
@@ -57,13 +83,21 @@ public final class MainActivity extends Activity {
     }
 
     private boolean handleTouch(View view, MotionEvent event) {
+        scaleGestureDetector.onTouchEvent(event);
+        gestureDetector.onTouchEvent(event);
+
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 previousTouchX = event.getX();
                 previousTouchY = event.getY();
                 return true;
+            case MotionEvent.ACTION_POINTER_UP:
+                int remainingIndex = event.getActionIndex() == 0 ? 1 : 0;
+                previousTouchX = event.getX(remainingIndex);
+                previousTouchY = event.getY(remainingIndex);
+                return true;
             case MotionEvent.ACTION_MOVE:
-                if (event.getPointerCount() == 1) {
+                if (event.getPointerCount() == 1 && !scaleGestureDetector.isInProgress()) {
                     float x = event.getX();
                     float y = event.getY();
                     final float deltaX = x - previousTouchX;

@@ -1,43 +1,58 @@
-# KIX Craft Android renderer prototype
+# KIX Craft Android renderer
 
-This directory contains the first installable Android graphics prototype.
+This module contains the Android OpenGL ES 2.0 graphics prototype.
 
-## What it does
+## Implemented features
 
-- Starts an Android Activity backed by a continuous `GLSurfaceView` frame loop.
-- Requests an OpenGL ES 2.0 context, which is broadly supported by older Android devices.
-- Loads the project's `blocks.png` atlas from APK assets and uploads it to an OpenGL texture.
-- Builds a small deterministic 3 x 3 chunk terrain on the CPU, removes hidden side faces, and keeps
-  each chunk in its own GPU vertex buffer object (VBO).
-- Draws the chunk buffers with a perspective camera, depth testing, nearest-neighbour texture
-  sampling, and face brightness.
-- Allows one-finger drag to orbit the camera.
-- Recreates the GL objects when Android creates a new GL surface/context.
+- Android Activity with a continuous `GLSurfaceView` render loop.
+- OpenGL ES 2.0 context and GLSL vertex/fragment shaders.
+- Decode `blocks.png` from APK assets and upload it as a GPU texture.
+- Deterministic generated island terrain over a 3 x 3 grid of 16 x 16 chunks.
+- CPU mesh generation with hidden terrain-side removal at neighbouring columns.
+- One GPU VBO per demo chunk.
+- Perspective camera, depth testing, atlas UVs, face brightness, and alpha blending.
+- Camera orbit with one-finger drag.
+- Pinch-to-zoom with two fingers.
+- Double-tap camera reset.
+- Chunk AABB frustum culling to skip draw calls for chunks outside the current view.
+- GL shader, texture, and VBO recreation when Android recreates the GL context.
 
-The atlas is currently sampled with provisional demo tile indices 0 and 1. Exact block-ID-to-atlas
-mapping still needs to be verified against the target Alpha 1.2.6 texture layout.
+## Controls
+
+| Touch gesture | Result |
+|---|---|
+| One-finger drag | Orbit camera around island |
+| Two-finger pinch | Zoom in/out |
+| Double tap | Restore default camera |
 
 ## Build
 
-From this directory, with JDK 17, Android SDK platform 35, and Gradle 8.9 installed:
+Requirements: JDK 17, Android SDK platform 35, build-tools 35.0.0, and Gradle 8.9.
+
+From this directory:
 
 ```sh
 gradle --no-daemon :app:assembleDebug
 ```
 
-The debug APK is written to:
+APK output:
 
 ```
 app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The GitHub Actions workflow builds and uploads this APK as the
-`kix-craft-android-debug` artifact.
+GitHub Actions creates the same debug APK and uploads it as `kix-craft-android-debug`.
 
-## Current boundary
+## Not yet connected to Rust
 
-This is a rendering and Android lifecycle prototype. The 3 x 3 chunks are generated demo terrain;
-the app does not yet load an Alpha save folder or call the Rust `World` / `ChunkMesh` API through JNI.
-The Rust core now exposes a packed six-float-per-vertex mesh representation that is suitable for
-a future JNI bridge. Player movement, collision, interaction, real world generation, mobs, and
-save-game loading are not implemented in this app yet.
+The current terrain is generated in Java and does not yet call the Rust `World` or `ChunkMesh`
+API through JNI. The atlas uses provisional demo tile indices 0 and 1. Before the renderer can show
+real Alpha worlds, the next integration work is to:
+
+1. Add a JNI bridge for loading/saving worlds and obtaining packed Rust chunk meshes.
+2. Verify the correct atlas tile for each supported block ID and each face.
+3. Upload Rust-generated chunk meshes and rebuild VBOs after block changes.
+4. Use the existing Rust camera/frustum model as the shared reference for renderer visibility.
+5. Add dynamic resource release, mesh batching, lighting, and real chunk streaming.
+
+This Android app is a working rendering demo, not a playable Minecraft Alpha implementation.

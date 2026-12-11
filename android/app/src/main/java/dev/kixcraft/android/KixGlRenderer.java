@@ -78,12 +78,26 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         pitch = clamp(pitch - deltaY * 0.005f, 0.08f, 1.25f);
     }
 
+    void onZoom(float scaleFactor) {
+        if (Float.isFinite(scaleFactor) && scaleFactor > 0.0f) {
+            cameraDistance = clamp(cameraDistance / scaleFactor, 30.0f, 112.0f);
+        }
+    }
+
+    void resetCamera() {
+        yaw = 0.0f;
+        pitch = 0.43f;
+        cameraDistance = 70.0f;
+    }
+
     @Override
     public void onSurfaceCreated(GL10 unused, EGLConfig config) {
         GLES20.glClearColor(0.48f, 0.69f, 0.91f, 1.0f);
         GLES20.glEnable(GLES20.GL_DEPTH_TEST);
         GLES20.glDepthFunc(GLES20.GL_LEQUAL);
         GLES20.glDisable(GLES20.GL_CULL_FACE);
+        GLES20.glEnable(GLES20.GL_BLEND);
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA);
 
         program = createProgram(VERTEX_SHADER, FRAGMENT_SHADER);
         positionLocation = GLES20.glGetAttribLocation(program, "aPosition");
@@ -118,6 +132,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
                 24.0f, 5.0f, 24.0f,
                 0.0f, 1.0f, 0.0f);
         float[] mvp = multiply(projection, view);
+        float[][] frustumPlanes = extractFrustum(mvp);
 
         GLES20.glUseProgram(program);
         GLES20.glUniformMatrix4fv(mvpLocation, 1, false, mvp, 0);
@@ -126,6 +141,9 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         GLES20.glUniform1i(samplerLocation, 0);
 
         for (ChunkGpuMesh chunk : gpuChunkMeshes) {
+            if (!chunkIntersectsFrustum(frustumPlanes, chunk)) {
+                continue;
+            }
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, chunk.vertexBuffer);
             GLES20.glEnableVertexAttribArray(positionLocation);
             GLES20.glEnableVertexAttribArray(uvLocation);
@@ -256,10 +274,13 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
 
     private void uploadChunkMeshes() {
         gpuChunkMeshes.clear();
-        for (float[] vertices : cpuChunkMeshes) {
+        for (int meshIndex = 0; meshIndex < cpuChunkMeshes.size(); meshIndex++) {
+            float[] vertices = cpuChunkMeshes.get(meshIndex);
             if (vertices.length == 0) {
                 continue;
             }
+            int chunkX = meshIndex / WORLD_CHUNKS;
+            int chunkZ = meshIndex % WORLD_CHUNKS;
             int[] buffer = new int[1];
             GLES20.glGenBuffers(1, buffer, 0);
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, buffer[0]);
@@ -270,7 +291,8 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
             vertexBuffer.put(vertices).position(0);
             GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, vertices.length * 4,
                     vertexBuffer, GLES20.GL_STATIC_DRAW);
-            gpuChunkMeshes.add(new ChunkGpuMesh(buffer[0], vertices.length / FLOATS_PER_VERTEX));
+            gpuChunkMeshes.add(new ChunkGpuMesh(
+                    buffer[0], vertices.length / FLOATS_PER_VERTEX, chunkX, chunkZ));
         }
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
     }
@@ -307,6 +329,65 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
                 bitmap.recycle();
             }
         }
+    }
+
+    private static float[][] extractFrustum(float[] matrix) {
+        float[][] rows = new float[][] {
+                {matrix[0], matrix[4], matrix[8], matrix[12]},
+                {matrix[1], matrix[5], matrix[9], matrix[13]},
+                {matrix[2], matrix[6], matrix[10], matrix[14]},
+                {matrix[3], matrix[7], matrix[11], matrix[15]}
+        };
+        float[][] planes = new float[6][4];
+        int[][] combinations = {
+                {3, 0, 1}, {3, 0, -1},
+                {3, 1, 1}, {3, 1, -1},
+                {3, 2, 1}, {3, 2, -1}
+        };
+
+        for (int plane = 0; plane < combinations.length; plane++) {
+            int[] combination = combinations[plane];
+            float lengthSquared = 0.0f;
+            for (int component = 0; component < 4; component++) {
+                float value = rows[combination[0]][component]
+                        + combination[2] * rows[combination[1]][component];
+                planes[plane][component] = value;
+                if (component < 3) {
+                    lengthSquared += value * value;
+                }
+            }
+
+            float length = (float) Math.sqrt(lengthSquared);
+            if (length > 0.000001f) {
+                for (int component = 0; component < 4; component++) {
+                    planes[plane][component] /= length;
+                }
+            }
+        }
+        return planes;
+    }
+
+    private static boolean chunkIntersectsFrustum(float[][] planes, ChunkGpuMesh chunk) {
+        float minX = chunk.chunkX * CHUNK_SIZE;
+        float minY = 0.0f;
+        float minZ = chunk.chunkZ * CHUNK_SIZE;
+        float maxX = minX + CHUNK_SIZE;
+        float maxY = 128.0f;
+        float maxZ = minZ + CHUNK_SIZE;
+
+        for (float[] plane : planes) {
+            float positiveX = plane[0] >= 0.0f ? maxX : minX;
+            float positiveY = plane[1] >= 0.0f ? maxY : minY;
+            float positiveZ = plane[2] >= 0.0f ? maxZ : minZ;
+            float distance = plane[0] * positiveX
+                    + plane[1] * positiveY
+                    + plane[2] * positiveZ
+                    + plane[3];
+            if (distance < 0.0f) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static int createProgram(String vertexSource, String fragmentSource) {
@@ -417,10 +498,14 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
     private static final class ChunkGpuMesh {
         final int vertexBuffer;
         final int vertexCount;
+        final int chunkX;
+        final int chunkZ;
 
-        ChunkGpuMesh(int vertexBuffer, int vertexCount) {
+        ChunkGpuMesh(int vertexBuffer, int vertexCount, int chunkX, int chunkZ) {
             this.vertexBuffer = vertexBuffer;
             this.vertexCount = vertexCount;
+            this.chunkX = chunkX;
+            this.chunkZ = chunkZ;
         }
     }
 }

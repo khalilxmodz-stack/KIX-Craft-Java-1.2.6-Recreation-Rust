@@ -1,57 +1,67 @@
 # KIX Craft — Minecraft Java Alpha v1.2.6 Recreation
 
-An independent Rust project aiming to recreate the gameplay and legacy world compatibility of
+An independent Rust project aiming to recreate gameplay and legacy world compatibility for
 **Minecraft Java Alpha v1.2.6**, with Android as the primary target.
 
-> **Status:** Rust world/save foundation plus an installable Android OpenGL ES 2.0 rendering prototype.
-> The Android app draws a small generated demo terrain; it is not yet a playable Minecraft recreation.
+> **Current status:** Rust world/save foundation plus an Android OpenGL ES 2.0 rendering demo.
+> The Android application currently renders a generated rocky island made from a 3 x 3 chunk grid.
+> It is a graphics prototype, not yet a playable Alpha 1.2.6 recreation.
 
 ## Project goals
 
 - Reimplement game behavior independently in Rust.
-- Preserve legacy block IDs and world data layouts.
+- Preserve legacy block IDs, chunk layout, NBT metadata, and Alpha save compatibility.
 - Target Android ARMv7 (32-bit) and ARM64.
-- Keep rendering lightweight and suitable for older phones.
-- Build an automated compatibility test suite using worlds and assets the user is allowed to use.
-- Keep the first milestones offline; no network feature is required for single-player.
+- Keep rendering lightweight for older phones.
+- Keep the initial single-player experience offline.
 
-## Current Rust core
+## Rust core
 
-- BlockId: raw 8-bit block IDs, including unknown IDs that must be preserved.
-- Chunk: 16 x 128 x 16 block data (32,768 bytes).
-- Chunk storage order: (x * 16 + z) * 128 + y.
+- Raw 8-bit block IDs, including preservation of unknown IDs.
+- Legacy 16 x 128 x 16 chunk storage and its original byte order.
 - Negative world-coordinate mapping using floor division.
-- NBT reader and writer for tag types 0 through 10, including Java modified UTF-8.
-- GZip-compressed NBT read/write support.
-- Legacy chunk file path generation using signed base-36 coordinates and 6-bit directory buckets.
-- Chunk loading and saving while preserving NBT fields not yet interpreted by the engine.
-- level.dat Data compound loading, saving, and level.dat_old backup rotation.
-- Typed world metadata for seed, spawn, time, last-played, player compound, and unknown tags.
-- Packed 4-bit chunk arrays for block metadata and light data, using the legacy low/high nibble order.
-- Embedded PNG catalog for all 39 uploaded texture files, decoded to RGBA8 at runtime.
-- 16 x 16 pixel block-atlas grid for the uploaded 256 x 256 blocks.png.
-- CPU chunk mesher with hidden-face removal and per-face texture selection.
-- Packed mesh vertex output for a GPU/JNI bridge: position, UV, and brightness (six f32 values).
-- Camera matrices, six-plane frustum extraction, and loaded-chunk visibility filtering.
+- NBT reader/writer for tag IDs 0 through 10 and Java modified UTF-8.
+- GZip-compressed NBT read/write.
+- Legacy individual chunk paths with signed base-36 coordinates.
+- Chunk load/save while preserving NBT fields not yet interpreted.
+- level.dat Data load/save and level.dat_old backup rotation.
+- Typed world metadata for seed, spawn, time, player compound, and unknown fields.
+- Packed 4-bit metadata, SkyLight, and BlockLight arrays.
+- Embedded catalog for 39 uploaded PNG assets, decoded to RGBA8.
+- 16 x 16 pixel atlas grid for the 256 x 256 block texture.
+- CPU chunk mesher with shared-face removal, per-face texture selection, and material occlusion flags.
+- Mesh packing for renderer transfer: six f32 values per vertex (position, UV, brightness).
+- 3D camera/view/projection math, frustum extraction, AABB intersection, and loaded-world chunk filtering.
 
-## Android OpenGL ES prototype
+## Android renderer — version 0.2.0
 
-The Android app in `android/app` currently:
+The app lives in `android/app` and uses Android Java plus OpenGL ES 2.0.
 
-- Runs an Android Activity using a continuous `GLSurfaceView` frame loop.
-- Creates an OpenGL ES 2.0 context.
-- Decodes and uploads the 256 x 256 block atlas as a GPU texture.
-- Generates a small 3 x 3 demonstration terrain and builds chunk meshes with hidden-side removal.
-- Uploads each visible chunk mesh to its own GPU vertex buffer object (VBO).
-- Draws the chunks with a perspective camera, depth testing, atlas UVs, and simple face shading.
-- Supports touch-drag camera orbit and GL context recreation.
+### Rendering
 
-The demo currently uses provisional atlas tile indices 0 and 1. Exact Alpha block-ID texture mapping
-is still pending verification.
+- Loads the project's `blocks.png` atlas from APK assets and uploads it as a GPU texture.
+- Builds a small deterministic rocky-island demo over a 3 x 3 grid of 16 x 16 chunks.
+- Builds chunk-local CPU meshes and removes hidden side faces between neighbouring terrain columns.
+- Uploads each chunk mesh to its own GPU vertex buffer object (VBO).
+- Draws the island using a perspective camera, depth testing, texture atlas UVs, and simple face brightness.
+- Uses a clip-space frustum test to skip chunk draw calls when a chunk's world-space bounds are outside the camera view.
+- Enables alpha blending for atlas pixels with transparency.
+- Recreates shaders, texture objects, and VBOs when the GL surface/context is recreated.
+
+### Controls
+
+| Input | Action |
+|---|---|
+| Drag with one finger | Orbit the camera around the island |
+| Pinch with two fingers | Zoom in and out |
+| Double tap | Reset camera angle and zoom |
+
+The renderer is deliberately kept on OpenGL ES 2.0 for broad device support. The demo currently uses
+provisional atlas cells 0 and 1, not a verified block-ID-to-texture table.
 
 ## Build
 
-Rust core:
+### Rust core
 
 ~~~sh
 cargo fmt --all -- --check
@@ -59,53 +69,46 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 ~~~
 
-Android debug APK (JDK 17, Android SDK platform 35, Gradle 8.9):
+### Android debug APK
+
+Requirements: JDK 17, Android SDK platform 35, build-tools 35.0.0, and Gradle 8.9.
 
 ~~~sh
 cd android
 gradle --no-daemon :app:assembleDebug
 ~~~
 
-GitHub Actions builds the debug APK and uploads it as the `kix-craft-android-debug` artifact.
+Output:
 
-## Formatting rules
+`android/app/build/outputs/apk/debug/app-debug.apk`
 
-- **Rust:** use rustfmt with the repository's .rustfmt.toml. Run cargo fmt --all before commits.
-- **C/C++ Android glue:** use clang-format with .clang-format if native C/C++ files are added later.
-- clang-format does not format Rust source files, so it is not a replacement for rustfmt.
-- .editorconfig defines four-space indentation and LF line endings for the project.
+GitHub Actions builds the APK and uploads the `kix-craft-android-debug` artifact.
+
+## Current limitations and next steps
+
+- The island terrain is generated in the Java renderer; it is not yet loaded from the Rust `World` or a real Alpha save.
+- JNI integration between Android and the Rust `World`/`ChunkMesh` APIs is still pending.
+- The current atlas tile indices are provisional; every legacy block ID and face still needs a verified mapping.
+- GPU culling currently skips whole chunk bounds, not individual blocks or mesh sections.
+- Dynamic mesh rebuilds, GPU buffer deletion for replaced chunks, and batched draw calls are not implemented yet.
+- Real Alpha world generation, height maps, lighting, plants/torches/fluids, player movement/collision, inventory, entities, sound, and gameplay parity remain future work.
+- The APK is a rendering prototype and should not be described as a completed game.
 
 ## Texture assets and authorship
 
-The project uses the `texture/` directory for artwork created for KIX Craft. The project author states
-that all textures they provide are redrawn by them and that no ready-made images are used. This is
-an author declaration, not an independent audit. Record future third-party contributions and their
-licenses separately.
+The project author states that the uploaded textures under `texture/` are redrawn by them and do not
+use ready-made images. This is an author declaration, not an independent audit. Future third-party
+assets must be recorded separately with their respective licenses. Texture files are not automatically
+covered by the source-code license.
 
-Texture files are not covered by the source-code license unless a separate asset license says so.
+## Compatibility reference
 
-## Android support and remaining integration
-
-The Rust CI checks `armv7-linux-androideabi` and `aarch64-linux-android`. The Android Java renderer
-is architecture-independent and produces a debug APK. The current APK is a graphics proof-of-concept:
-its demo chunks are generated in Java and it does not yet call the Rust world/save code via JNI.
-The next integration task is to bridge Rust `World` and `ChunkMesh` into the Android renderer, replace
-the demo terrain with real loaded/generated Alpha chunks, and verify tile indices. Lighting, non-cube
-block shapes, player movement/collision, inventory, sounds, entities, and gameplay parity remain future work.
-
-## Reference archive and compatibility boundary
-
-The supplied Alpha 1.2.6 decompilation was inspected only as a compatibility reference. Its Java
-source and image files are not copied into this repository. The Rust implementation is independent.
-
-The inspected save implementation uses individual GZip-compressed NBT chunk files, not McRegion
-or Anvil region containers. See `docs/SOURCE_REFERENCE.md` for the verified layout and references.
-
-This repository does not include Mojang/Minecraft source code, game assets, or third-party audio
-libraries from the reference archive. Any optional external dependency or asset must have a clear
-reuse license before it is added.
+The supplied Alpha 1.2.6 decompilation was used only as a compatibility reference. Its Java source and
+image files are not copied into this repository. The inspected save implementation uses individual
+GZip-compressed NBT chunk files, not McRegion or Anvil region containers. See
+`docs/SOURCE_REFERENCE.md`.
 
 ## License
 
-Original source code written for this repository is licensed under MIT; see LICENSE. This does not
+Original source code written for this repository is licensed under MIT; see `LICENSE`. This does not
 automatically license user-created textures or third-party materials.
