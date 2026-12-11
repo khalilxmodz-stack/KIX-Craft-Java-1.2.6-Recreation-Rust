@@ -40,7 +40,18 @@ files. McRegion and Anvil region-file containers are not the target storage form
 - [ ] World spawn and time simulation.
 - [ ] Save/load regression tests using user-owned Alpha 1.2.6 worlds.
 
-## Milestone 0.5 — Android rendering prototype
+## Milestone 0.5 — Texture and CPU geometry foundation
+
+- [x] Add all currently uploaded PNG assets to a single typed catalog.
+- [x] Decode PNG files to RGBA8 with size validation.
+- [x] Create a 16 x 16 pixel tile atlas for the 256 x 256 block texture.
+- [x] Calculate atlas UV regions and reject invalid tile indices.
+- [x] Build chunk-local cube geometry from block data.
+- [x] Remove faces shared by adjacent non-air blocks.
+- [ ] Verify legacy tile indices for every supported block ID.
+- [ ] Add texture mapping by block ID and face (top/side/bottom).
+
+## Milestone 0.6 — Android rendering prototype
 
 - [ ] Android NativeActivity integration with Rust.
 - [ ] OpenGL ES renderer.
@@ -48,7 +59,7 @@ files. McRegion and Anvil region-file containers are not the target storage form
 - [ ] Touch controls and a simple in-game debug overlay.
 - [ ] ARMv7 and ARM64 APK builds.
 
-## Milestone 0.6 and later — Gameplay parity
+## Milestone 0.7 and later — Gameplay parity
 
 - [ ] Block behavior and interactions.
 - [ ] Inventory and crafting.
