@@ -435,8 +435,8 @@ mod tests {
             BlockId::STONE,
         );
 
-        let mesh = build_chunk_mesh(ChunkPos::new(0, 0), &chunk, &atlas, &textures)
-            .expect("mesh builds");
+        let mesh =
+            build_chunk_mesh(ChunkPos::new(0, 0), &chunk, &atlas, &textures).expect("mesh builds");
         let packed = mesh.to_interleaved_f32();
 
         assert_eq!(packed.len(), mesh.vertex_count() * 6);

@@ -66,7 +66,9 @@ public final class MainActivity extends Activity {
                 if (event.getPointerCount() == 1) {
                     float x = event.getX();
                     float y = event.getY();
-                    renderer.onDrag(x - previousTouchX, y - previousTouchY);
+                    final float deltaX = x - previousTouchX;
+                    final float deltaY = y - previousTouchY;
+                    glSurfaceView.queueEvent(() -> renderer.onDrag(deltaX, deltaY));
                     previousTouchX = x;
                     previousTouchY = y;
                 }
