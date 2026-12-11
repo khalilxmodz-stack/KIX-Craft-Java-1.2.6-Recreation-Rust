@@ -72,7 +72,8 @@ impl WorldSession {
             player,
         };
         session.load_area(center)?;
-        session.metadata.player = Some(player_tags(&session.player));
+        let updated_player_tags = player_tags(&session.player, session.metadata.player.as_ref());
+        session.metadata.player = Some(updated_player_tags);
         Ok(session)
     }
 
@@ -147,7 +148,8 @@ impl WorldSession {
             self.save_chunk(position)?;
         }
 
-        self.metadata.player = Some(player_tags(&self.player));
+        let updated_player_tags = player_tags(&self.player, self.metadata.player.as_ref());
+        self.metadata.player = Some(updated_player_tags);
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
@@ -364,8 +366,11 @@ fn numeric_list(tag: &Tag) -> Option<Vec<f64>> {
         .collect()
 }
 
-fn player_tags(player: &PlayerPhysics) -> BTreeMap<String, Tag> {
-    let mut tags = BTreeMap::new();
+fn player_tags(
+    player: &PlayerPhysics,
+    previous: Option<&BTreeMap<String, Tag>>,
+) -> BTreeMap<String, Tag> {
+    let mut tags = previous.cloned().unwrap_or_default();
     tags.insert(
         "Pos".to_owned(),
         Tag::List {
@@ -646,6 +651,31 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeGetPlayerStat
     make_float_array(&mut env, &state)
 }
 
+#[cfg(test)]
+mod player_tag_tests {
+    use super::player_tags;
+    use crate::nbt::Tag;
+    use crate::physics::PlayerPhysics;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn updating_player_position_preserves_unimplemented_legacy_fields() {
+        let mut previous = BTreeMap::new();
+        previous.insert("Inventory".to_owned(), Tag::ByteArray(vec![1, 2, 3]));
+        previous.insert("Health".to_owned(), Tag::Short(18));
+
+        let updated = player_tags(
+            &PlayerPhysics::new(2.5, 70.0, -3.5),
+            Some(&previous),
+        );
+
+        assert_eq!(updated.get("Inventory"), previous.get("Inventory"));
+        assert_eq!(updated.get("Health"), previous.get("Health"));
+        assert!(updated.contains_key("Pos"));
+        assert!(updated.contains_key("Motion"));
+    }
+}
+
 #[no_mangle]
 pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeSaveWorld(
     mut env: JNIEnv<'_>,
@@ -655,7 +685,6 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeSaveWorld(
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let Some(session) = guard.as_mut() else {
-        throw_java_error(&mut env, "world is not initialized");
         return JNI_FALSE;
     };
     match session.save_world() {

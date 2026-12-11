@@ -1,94 +1,52 @@
 # Development roadmap
 
-## Milestone 0.1 — Core data model
+## Legacy world storage
 
-- [x] Rust library foundation.
-- [x] Legacy chunk dimensions: 16 x 128 x 16.
-- [x] Legacy block-array byte order.
-- [x] Raw block-ID preservation.
-- [x] Negative world-coordinate mapping.
-- [x] Unit tests for the core data contracts.
+- [x] Alpha-style individual GZip/NBT chunk files and signed base-36 paths.
+- [x] Read/write level.dat Data compound and rotate level.dat_old.
+- [x] Load saved chunks when opening the Android world.
+- [x] Generate missing chunks from the saved RandomSeed.
+- [x] Save chunks when they leave the loaded 5 × 5 area.
+- [x] Save current chunks and player state when the app pauses.
+- [x] Preserve unimplemented chunk, level and Player NBT tags during updates.
+- [ ] Validate round-trip with a real user-owned Alpha 1.2.6 world.
 
-## Milestone 0.2 — NBT and compression
+## World generation
 
-- [x] NBT tag reader for tag IDs 0 through 10.
-- [x] NBT tag writer for tag IDs 0 through 10.
-- [x] Java modified UTF-8 for NBT names and strings.
-- [x] Depth and collection-size checks.
-- [x] GZip-compressed NBT streams.
+- [x] Seed-based multi-scale terrain and bedrock/surface/filler layers.
+- [x] Water-filled low terrain with sea level at Y=64.
+- [x] First-pass caves.
+- [x] Ore veins for gravel, dirt, coal, iron, gold, redstone and diamond, using Alpha-style attempt counts and height ranges.
+- [x] Water lakes and rare lava pools.
+- [ ] Reproduce the original 3D Perlin octave field and biome climate exactly.
+- [ ] Match the original feature Random call sequence and cave branching exactly.
+- [ ] Compare generated chunks against original Alpha seeds.
 
-## Milestone 0.3 — Alpha save format
+## Player and collision
 
-- [x] Legacy individual chunk file paths and base-36 coordinate names.
-- [x] Load/save chunk block arrays.
-- [x] Preserve unknown chunk NBT fields during a load/save cycle.
-- [x] level.dat Data compound load/save.
-- [x] level.dat_old backup rotation.
-- [x] Typed level metadata for seed, spawn, time, player data, and unknown tags.
-- [x] Packed 4-bit arrays for Data, SkyLight, and BlockLight fields.
-- [ ] Validate against a real user-owned Alpha 1.2.6 save folder.
-- [ ] Add typed accessors for every player field and entity/tile-entity record.
+- [x] Player dimensions and eye offset from Alpha reference.
+- [x] Yaw-relative forward/strafe motion.
+- [x] Gravity, acceleration, drag, jump and liquid detection.
+- [x] Axis-separated collision against solid block bounds.
+- [x] 0.5-block step attempt.
+- [x] Save/load player Pos, Motion, Rotation, FallDistance and OnGround.
+- [ ] Tick-by-tick collision/physics comparisons against original client.
+- [ ] Ladders, knockback, fall damage, swimming details and entity collisions.
 
-**Format correction:** Alpha 1.2.6 in the supplied reference uses individual GZip-compressed NBT
-chunk files. McRegion and Anvil region-file containers are not the target storage format.
+## Rendering and textures
 
-## Milestone 0.4 — World simulation
+- [x] JNI Rust world/chunk meshes for ARMv7 and ARM64.
+- [x] Source-checked atlas cell mappings for the currently rendered block subset.
+- [x] Water/lava texture assignments and non-occluding fluid materials.
+- [ ] Visual audit of every used cell in the redrawn atlas.
+- [ ] Mappings/models for all legacy blocks, non-cube blocks and tile entities.
+- [ ] Accurate fluid animation, lighting propagation and seam culling.
 
-- [x] Add deterministic seed-based multi-scale value-noise terrain generation.
-- [x] Generate legacy bedrock, stone, dirt, grass, sand, and simple tree blocks.
-- [x] Keep shared-edge terrain heights continuous across generated chunks.
-- [x] Generate bounded chunk squares and stream chunks around a moving world center.
-- [ ] Reproduce the exact Alpha 1.2.6 terrain generator, random sequence, biomes, caves, and ores.
-- [ ] Calculate and update legacy chunk height maps when blocks change.
-- [ ] Implement light propagation and sky/block light recalculation.
-- [ ] World spawn and time simulation.
-- [ ] Save/load regression tests using user-owned Alpha 1.2.6 worlds.
+## Gameplay
 
-## Milestone 0.5 — Texture and CPU geometry foundation
+- [ ] Block breaking/placing, drops and tools.
+- [ ] Inventory and crafting.
+- [ ] Mobs, entities, AI and combat.
+- [ ] Time of day, weather, sound and full UI.
 
-- [x] Decode all currently uploaded PNG assets to RGBA8.
-- [x] Create a 16 x 16 pixel tile atlas for the 256 x 256 block texture.
-- [x] Calculate atlas UV regions and reject invalid tile indices.
-- [x] Build chunk-local cube geometry from block data.
-- [x] Remove faces shared by adjacent solid blocks.
-- [ ] Verify legacy tile indices for every supported block ID.
-- [x] Add texture mapping by block ID and each of the six faces.
-- [x] Add transparent-material occlusion rules for water, lava, and glass.
-- [x] Pack mesh vertices as position, UV, and brightness for renderer transfer.
-- [ ] Add render shapes for non-cube blocks such as plants, torches, and fluids.
-
-## Milestone 0.6 — Android rendering and JNI integration
-
-- [x] 3D vector/matrix math, perspective camera, and frustum culling in Rust.
-- [x] Android Activity with an OpenGL ES 2.0 surface.
-- [x] Load the block atlas from APK assets and upload it as a GPU texture.
-- [x] Draw Rust-generated chunk meshes through JNI instead of Java-generated demo terrain.
-- [x] Upload each active Rust chunk mesh to a separate GPU VBO.
-- [x] Draw chunk buffers with a perspective camera and depth testing.
-- [x] Package the Rust JNI shared library for Android ARMv7 and ARM64.
-- [x] Continuous Android frame loop and touch-drag camera orbit.
-- [x] Pinch-to-zoom and double-tap camera reset.
-- [x] Skip off-screen chunk draw calls with GPU renderer frustum tests.
-- [x] Handle GL surface/context recreation by rebuilding GPU resources.
-- [x] Build a debug APK with GitHub Actions.
-- [x] Connect Android to Rust World/ChunkMesh APIs through JNI.
-- [x] Replace Java demo terrain with Rust-generated chunk data.
-- [x] Add directional world-center movement and bounded chunk streaming.
-- [ ] Connect generated chunks to the legacy Alpha save/load path.
-- [ ] Verify the correct tile index for each legacy block ID.
-- [x] Add renderer-side frustum culling using each chunk's world-space AABB before issuing draw calls.
-- [ ] Add draw batching and dynamic GPU buffer replacement/deletion.
-
-## Milestone 0.7 and later — Gameplay parity
-
-- [ ] Chunk height maps, world generation, and light propagation.
-- [ ] Non-cube block models, water, and lava rendering.
-- [ ] Player entity, movement, collision, and camera control.
-- [ ] Block interactions, inventory, and crafting.
-- [ ] Legacy entity and mob behavior.
-- [ ] Sound, UI, and compatibility regression suite.
-
-The current APK is an early Rust-backed world prototype, not a playable game. Terrain is generated by
-the independent Rust value-noise generator, and the Android renderer obtains chunk meshes through JNI.
-The active area is a bounded 5 x 5 chunk square that shifts with the directional pad. Exact Alpha terrain
-parity, legacy save/load integration, verified atlas mappings, player physics, and gameplay remain pending.
+The project is not claimed to be an exact clone until terrain seeds, save files, player collision and game ticks have been differentially tested against the original Alpha 1.2.6 client.

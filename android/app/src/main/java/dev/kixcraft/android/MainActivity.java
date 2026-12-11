@@ -176,8 +176,9 @@ public final class MainActivity extends Activity {
     private void publishMovement() {
         float forward = (forwardHeld ? 1.0f : 0.0f) - (backwardHeld ? 1.0f : 0.0f);
         float strafe = (rightHeld ? 1.0f : 0.0f) - (leftHeld ? 1.0f : 0.0f);
+        final boolean jump = jumpHeld;
         if (glSurfaceView != null && renderer != null) {
-            glSurfaceView.queueEvent(() -> renderer.setMovementInput(forward, strafe, jumpHeld));
+            glSurfaceView.queueEvent(() -> renderer.setMovementInput(forward, strafe, jump));
         }
     }
 
