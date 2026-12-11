@@ -41,7 +41,7 @@ impl WorldSession {
             .unwrap_or(requested_seed);
         let generator = WorldGenerator::new(seed);
 
-        let mut metadata = if let Some(metadata) = loaded_metadata {
+        let metadata = if let Some(metadata) = loaded_metadata {
             metadata
         } else {
             let spawn = find_spawn(&generator);

@@ -131,7 +131,9 @@ impl WorldGenerator {
 
     fn carve_caves(self, chunk: &mut Chunk, position: ChunkPos) {
         let mut random = JavaRandom::new(self.chunk_feature_seed(position, 0x4341_5645));
-        let mut attempts = random.next_int(random.next_int(random.next_int(40) + 1) + 1);
+        let first_bound = random.next_int(40) + 1;
+        let second_bound = random.next_int(first_bound) + 1;
+        let mut attempts = random.next_int(second_bound);
         if random.next_int(15) != 0 {
             attempts = 0;
         }
@@ -273,7 +275,8 @@ impl WorldGenerator {
         if lava.next_int(8) == 0 {
             let x = lava.next_int(16) as i32 + 8;
             let z = lava.next_int(16) as i32 + 8;
-            let y = lava.next_int(lava.next_int(120) + 8) as i32;
+            let lava_height_bound = lava.next_int(120) + 8;
+            let y = lava.next_int(lava_height_bound) as i32;
             if y < SEA_LEVEL || lava.next_int(10) == 0 {
                 self.carve_lake(chunk, x, y.clamp(6, 112), z, BlockId::LAVA_STILL, &mut lava);
             }
@@ -318,9 +321,9 @@ impl WorldGenerator {
                     if !shape[(x * 16 + z) * 8 + y] {
                         continue;
                     }
-                    let bx = cx - 8 + x;
+                    let bx = cx - 8 + x as i32;
                     let by = cy - 4 + y as i32;
-                    let bz = cz - 8 + z;
+                    let bz = cz - 8 + z as i32;
                     if !(0..16).contains(&bx)
                         || !(1..WORLD_HEIGHT as i32).contains(&by)
                         || !(0..16).contains(&bz)
