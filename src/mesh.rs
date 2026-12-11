@@ -132,6 +132,11 @@ impl BlockTextureMap {
         tiles[face.index()] = tile_index;
     }
 
+    #[must_use]
+    pub fn has_mapping(&self, block: BlockId) -> bool {
+        self.tiles.contains_key(&block.raw())
+    }
+
     /// Controls whether neighbouring blocks may hide this block's face.
     pub fn set_occludes(&mut self, block: BlockId, occludes: bool) {
         self.occludes.insert(block.raw(), occludes);
@@ -199,7 +204,7 @@ pub fn build_chunk_mesh(
                     .ok_or(MeshError::InvalidLocalCoordinate)?;
                 let block = chunk.get_block(local);
 
-                if block.is_air() {
+                if block.is_air() || !texture_map.has_mapping(block) {
                     continue;
                 }
 
@@ -357,7 +362,8 @@ mod tests {
     fn two_adjacent_solid_blocks_hide_the_shared_face() {
         let atlas = block_atlas();
         let mut chunk = Chunk::new(ChunkPos::new(0, 0));
-        let textures = BlockTextureMap::new(0);
+        let mut textures = BlockTextureMap::new(0);
+        textures.set(BlockId::STONE, 1);
 
         chunk.set_block(
             LocalBlockPos::new(4, 20, 7).expect("valid local coordinate"),
@@ -406,7 +412,9 @@ mod tests {
     fn non_occluding_neighbour_keeps_the_shared_surface_visible() {
         let atlas = block_atlas();
         let mut chunk = Chunk::new(ChunkPos::new(0, 0));
-        let textures = BlockTextureMap::new(0);
+        let mut textures = BlockTextureMap::new(0);
+        textures.set(BlockId::WATER_STILL, 205);
+        textures.set(BlockId::STONE, 1);
         let water = BlockId::WATER_STILL;
 
         chunk.set_block(
