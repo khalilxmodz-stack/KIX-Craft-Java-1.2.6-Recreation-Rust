@@ -404,34 +404,23 @@ impl WorldGenerator {
                 }
 
                 for _ in 0..cave_count {
-                    let x = f64::from(
-                        source_x.saturating_mul(16) + feature_random.next_int(16) as i32,
-                    );
+                    let x =
+                        f64::from(source_x.saturating_mul(16) + feature_random.next_int(16) as i32);
                     let y_bound = feature_random.next_int(120) + 8;
                     let y = f64::from(feature_random.next_int(y_bound) as i32);
-                    let z = f64::from(
-                        source_z.saturating_mul(16) + feature_random.next_int(16) as i32,
-                    );
+                    let z =
+                        f64::from(source_z.saturating_mul(16) + feature_random.next_int(16) as i32);
 
                     let branch_count = if feature_random.next_int(4) == 0 {
-                        self.carve_tunnel(
-                            chunk,
-                            target,
-                            &mut feature_random,
-                            x,
-                            y,
-                            z,
-                        );
+                        self.carve_tunnel(chunk, target, &mut feature_random, x, y, z);
                         1 + feature_random.next_int(4)
                     } else {
                         1
                     };
 
                     for _ in 0..branch_count {
-                        let yaw = f64::from(feature_random.next_float())
-                            * core::f64::consts::TAU;
-                        let pitch = (f64::from(feature_random.next_float()) - 0.5)
-                            * 2.0 / 8.0;
+                        let yaw = f64::from(feature_random.next_float()) * core::f64::consts::TAU;
+                        let pitch = (f64::from(feature_random.next_float()) - 0.5) * 2.0 / 8.0;
                         let width = f64::from(feature_random.next_float()) * 2.0
                             + f64::from(feature_random.next_float());
                         self.carve_tunnel_path(
@@ -1077,9 +1066,7 @@ fn carve_dungeon(
                     || y == center_y - 1
                     || y == center_y + height + 1;
                 if boundary {
-                    if y >= 0
-                        && !block_at(chunk, position, x, y - 1, z).is_solid_for_player()
-                    {
+                    if y >= 0 && !block_at(chunk, position, x, y - 1, z).is_solid_for_player() {
                         set_global(chunk, position, x, y, z, BlockId::AIR);
                         continue;
                     }
@@ -1100,10 +1087,8 @@ fn carve_dungeon(
 
     for _ in 0..2 {
         for _ in 0..3 {
-            let x = center_x + random.next_int((radius_x * 2 + 1) as u32) as i32
-                - radius_x;
-            let z = center_z + random.next_int((radius_z * 2 + 1) as u32) as i32
-                - radius_z;
+            let x = center_x + random.next_int((radius_x * 2 + 1) as u32) as i32 - radius_x;
+            let z = center_z + random.next_int((radius_z * 2 + 1) as u32) as i32 - radius_z;
             if block_at(chunk, position, x, center_y, z).is_air() {
                 let adjacent = [
                     block_at(chunk, position, x - 1, center_y, z),
@@ -1319,17 +1304,11 @@ mod tests {
         for x in 0..16 {
             for z in 0..16 {
                 for y in 60..=70 {
-                    chunk.set_block(
-                        LocalBlockPos::new(x, y, z).unwrap(),
-                        BlockId::SAND,
-                    );
+                    chunk.set_block(LocalBlockPos::new(x, y, z).unwrap(), BlockId::SAND);
                 }
             }
         }
-        chunk.set_block(
-            LocalBlockPos::new(8, 64, 8).unwrap(),
-            BlockId::STONE,
-        );
+        chunk.set_block(LocalBlockPos::new(8, 64, 8).unwrap(), BlockId::STONE);
         let before = chunk.to_raw_bytes();
         let mut random = crate::rng::JavaRandom::new(9876);
         super::carve_clay(&mut chunk, position, &mut random, 8, 64, 8, 32);

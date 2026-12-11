@@ -231,5 +231,4 @@ mod tests {
         let lights = propagate_lighting(&world);
         assert_eq!(lights[&ChunkPos::new(0, 0)].sky.get(water), 12);
     }
-
 }

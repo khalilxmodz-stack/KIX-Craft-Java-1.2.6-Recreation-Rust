@@ -393,7 +393,8 @@ mod tests {
         assert_eq!(BlockId::GLOWING_REDSTONE_ORE.light_emission(), 9);
         assert_eq!(BlockId::PORTAL.light_emission(), 11);
         assert_eq!(BlockId::JACK_O_LANTERN.light_emission(), 15);
-    }    #[test]
+    }
+    #[test]
     fn fence_and_door_collision_follow_legacy_metadata_geometry() {
         let fence = BlockId::FENCE.collision_boxes(0);
         assert_eq!(fence.len(), 1);
@@ -407,6 +408,4 @@ mod tests {
         assert_eq!(door_open.min, [0.0, 0.0, 0.0]);
         assert_eq!(door_open.max, [1.0, 1.0, 3.0 / 16.0]);
     }
-
-
 }

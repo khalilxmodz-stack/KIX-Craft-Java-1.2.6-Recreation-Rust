@@ -173,13 +173,15 @@ mod tests {
         let two = AlphaBiomeSource::new(1234);
         assert_eq!(one.climate(-400, 192), two.climate(-400, 192));
         assert_eq!(one.biome_at(-400, 192), two.biome_at(-400, 192));
-    }    #[test]
+    }
+    #[test]
     fn climate_lookup_quantizes_to_sixty_four_by_sixty_four_cells() {
         let desert = Biome::from_climate(0.99, 0.1);
         let forest = Biome::from_climate(0.9, 0.6);
         assert_eq!(desert.kind, BiomeKind::Desert);
-        assert!(matches!(forest.kind, BiomeKind::SeasonalForest | BiomeKind::Rainforest));
+        assert!(matches!(
+            forest.kind,
+            BiomeKind::SeasonalForest | BiomeKind::Rainforest
+        ));
     }
-
-
 }
