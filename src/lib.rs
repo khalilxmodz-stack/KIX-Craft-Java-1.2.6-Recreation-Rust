@@ -11,6 +11,8 @@ pub mod coordinates;
 pub mod nbt;
 pub mod nibble;
 pub mod storage;
+pub mod texture;
+pub mod mesh;
 pub mod world;
 
 pub use block::BlockId;
@@ -19,6 +21,8 @@ pub use coordinates::{BlockPos, ChunkPos, LocalBlockPos};
 pub use nbt::{NamedTag, NbtError, Tag, TagType};
 pub use nibble::{NibbleArray, NibbleArrayError, NIBBLE_ARRAY_LENGTH, NIBBLE_COUNT};
 pub use storage::{LegacyWorldStore, StorageError, StoredChunk, WorldMetadata};
+pub use texture::{DecodedTexture, TextureAtlas, TextureCatalog, TextureError, TextureRegion};
+pub use mesh::{build_chunk_mesh, BlockTextureMap, ChunkMesh, MeshError, MeshVertex};
 pub use world::World;
 
 /// Target game version used for compatibility work.

@@ -9,6 +9,7 @@ repository = "https://github.com/khalilxmodz-stack/KIX-Craft-Java-1.2.6-Recreati
 
 [dependencies]
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+png = "0.18.1"
 
 [lib]
 crate-type = ["rlib", "cdylib"]
