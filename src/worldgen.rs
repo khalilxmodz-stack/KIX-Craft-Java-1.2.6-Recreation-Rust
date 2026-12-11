@@ -148,7 +148,7 @@ impl WorldGenerator {
                             if dx.abs() + dz.abs() > radius + 1 {
                                 continue;
                             }
-                            self.set_if_inside(
+                            Self::set_if_inside(
                                 chunk,
                                 origin_x,
                                 origin_z,
