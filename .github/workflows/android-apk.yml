@@ -5,11 +5,17 @@ on:
     branches: [main]
     paths:
       - "android/**"
+      - "src/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
       - "texture/block/blocks.png"
       - ".github/workflows/android-apk.yml"
   pull_request:
     paths:
       - "android/**"
+      - "src/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
       - "texture/block/blocks.png"
       - ".github/workflows/android-apk.yml"
   workflow_dispatch:
@@ -19,7 +25,7 @@ permissions:
 
 jobs:
   debug-apk:
-    name: Build Android GLES2 demo APK
+    name: Build Android GLES2 + Rust JNI APK
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -36,8 +42,23 @@ jobs:
         with:
           packages: platform-tools
 
-      - name: Install Android platform and build tools
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Install Android platform, build tools, and NDK
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+
+      - name: Set up Rust and Android targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: armv7-linux-androideabi, aarch64-linux-android
+
+      - name: Configure Android NDK
+        run: echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Build Rust JNI libraries for ARMv7 and ARM64
+        run: cargo ndk -t armeabi-v7a -t arm64-v8a -o android/app/src/main/jniLibs build --release
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4

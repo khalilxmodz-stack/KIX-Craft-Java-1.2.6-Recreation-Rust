@@ -3,12 +3,14 @@ package dev.kixcraft.android;
 import android.app.Activity;
 import android.graphics.Color;
 import android.os.Bundle;
+import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.MotionEvent;
-import android.view.View;
 import android.view.ScaleGestureDetector;
-import android.view.GestureDetector;
+import android.view.View;
+import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.opengl.GLSurfaceView;
 
@@ -39,6 +41,7 @@ public final class MainActivity extends Activity {
         renderer = new KixGlRenderer(this);
         glSurfaceView.setRenderer(renderer);
         glSurfaceView.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
+
         scaleGestureDetector = new ScaleGestureDetector(this,
                 new ScaleGestureDetector.SimpleOnScaleGestureListener() {
                     @Override
@@ -67,7 +70,7 @@ public final class MainActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT));
 
         TextView overlay = new TextView(this);
-        overlay.setText("KIX CRAFT  |  OPENGL ES 2.0  |  9 CHUNKS\nDrag: rotate  •  Pinch: zoom  •  Double tap: reset");
+        overlay.setText("KIX CRAFT  |  RUST WORLD  |  JNI CHUNKS\nDrag: orbit  •  Pinch: zoom  •  Double tap: reset  •  Arrows: move");
         overlay.setTextColor(Color.WHITE);
         overlay.setTextSize(12.0f);
         overlay.setPadding(14, 10, 14, 10);
@@ -79,7 +82,50 @@ public final class MainActivity extends Activity {
         overlayParams.setMargins(16, 16, 16, 16);
         root.addView(overlay, overlayParams);
 
+        root.addView(createWorldPad(), createPadLayoutParams());
         setContentView(root);
+    }
+
+    private LinearLayout createWorldPad() {
+        LinearLayout pad = new LinearLayout(this);
+        pad.setOrientation(LinearLayout.VERTICAL);
+        pad.setGravity(Gravity.CENTER);
+        pad.setBackgroundColor(0x660B1724);
+        pad.setPadding(5, 5, 5, 5);
+
+        LinearLayout middle = new LinearLayout(this);
+        middle.setOrientation(LinearLayout.HORIZONTAL);
+        middle.addView(createMoveButton("←", -1, 0));
+        middle.addView(createMoveButton("→", 1, 0));
+
+        pad.addView(createMoveButton("↑", 0, -1));
+        pad.addView(middle);
+        pad.addView(createMoveButton("↓", 0, 1));
+        return pad;
+    }
+
+    private Button createMoveButton(String label, int deltaX, int deltaZ) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setAllCaps(false);
+        button.setTextSize(16.0f);
+        button.setMinWidth(48);
+        button.setMinimumWidth(48);
+        button.setMinHeight(42);
+        button.setMinimumHeight(42);
+        button.setPadding(4, 0, 4, 0);
+        button.setOnClickListener(view ->
+                glSurfaceView.queueEvent(() -> renderer.moveFocus(deltaX, deltaZ)));
+        return button;
+    }
+
+    private FrameLayout.LayoutParams createPadLayoutParams() {
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.END);
+        params.setMargins(12, 12, 18, 18);
+        return params;
     }
 
     private boolean handleTouch(View view, MotionEvent event) {
