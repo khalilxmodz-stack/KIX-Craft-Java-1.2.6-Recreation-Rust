@@ -83,7 +83,7 @@ impl PlayerPhysics {
         ]
     }
 
-    /// Advances one fixed 20 Hz game tick with normalized forward/strafe input.
+    /// Advances one fixed 20 Hz game tick with normalized forward/strafe input. The caller owns the tick clock.
     pub fn tick(
         &mut self,
         world: &World,
