@@ -40,8 +40,16 @@ impl WorldSession {
     }
 
     fn move_center(&mut self, delta_x: i32, delta_z: i32) {
-        self.center.x = self.center.x.saturating_add(delta_x).clamp(-100_000, 100_000);
-        self.center.z = self.center.z.saturating_add(delta_z).clamp(-100_000, 100_000);
+        self.center.x = self
+            .center
+            .x
+            .saturating_add(delta_x)
+            .clamp(-100_000, 100_000);
+        self.center.z = self
+            .center
+            .z
+            .saturating_add(delta_z)
+            .clamp(-100_000, 100_000);
 
         let min_x = self.center.x - self.radius;
         let max_x = self.center.x + self.radius;
@@ -52,10 +60,7 @@ impl WorldSession {
             .world
             .chunk_positions()
             .filter(|position| {
-                position.x < min_x
-                    || position.x > max_x
-                    || position.z < min_z
-                    || position.z > max_z
+                position.x < min_x || position.x > max_x || position.z < min_z || position.z > max_z
             })
             .collect();
         for position in stale {
@@ -99,8 +104,7 @@ fn world_session() -> &'static Mutex<Option<WorldSession>> {
 fn render_assets() -> Result<&'static RenderAssets, String> {
     match RENDER_ASSETS.get_or_init(|| {
         let catalog = TextureCatalog::load_embedded().map_err(|error| error.to_string())?;
-        let atlas =
-            TextureAtlas::embedded_blocks(&catalog).map_err(|error| error.to_string())?;
+        let atlas = TextureAtlas::embedded_blocks(&catalog).map_err(|error| error.to_string())?;
         let mut texture_map = BlockTextureMap::new(1);
 
         // The supplied atlas has been redrawn. These first terrain indices are provisional
@@ -164,7 +168,7 @@ fn make_int_array(env: &mut JNIEnv<'_>, values: &[i32]) -> jintArray {
 
 #[no_mangle]
 pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeCreateWorld(
-    mut env: JNIEnv<'_>,
+    _env: JNIEnv<'_>,
     _class: JClass<'_>,
     seed: jlong,
     radius: jint,

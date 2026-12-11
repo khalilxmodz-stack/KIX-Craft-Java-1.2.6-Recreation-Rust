@@ -50,9 +50,17 @@ impl WorldGenerator {
                     let block = if y == 0 {
                         BlockId::BEDROCK
                     } else if y == height {
-                        if beach { BlockId::SAND } else { BlockId::GRASS }
+                        if beach {
+                            BlockId::SAND
+                        } else {
+                            BlockId::GRASS
+                        }
                     } else if y >= height - 3 {
-                        if beach { BlockId::SAND } else { BlockId::DIRT }
+                        if beach {
+                            BlockId::SAND
+                        } else {
+                            BlockId::DIRT
+                        }
                     } else {
                         BlockId::STONE
                     };
@@ -74,9 +82,13 @@ impl WorldGenerator {
     pub fn generate_area(self, center: ChunkPos, radius: i32) -> World {
         let radius = radius.clamp(0, 8);
         let mut world = World::new();
+        let min_x = center.x.saturating_sub(radius);
+        let max_x = center.x.saturating_add(radius);
+        let min_z = center.z.saturating_sub(radius);
+        let max_z = center.z.saturating_add(radius);
 
-        for chunk_x in center.x - radius..=center.x + radius {
-            for chunk_z in center.z - radius..=center.z + radius {
+        for chunk_x in min_x..=max_x {
+            for chunk_z in min_z..=max_z {
                 world.insert_chunk(self.generate_chunk(ChunkPos::new(chunk_x, chunk_z)));
             }
         }
@@ -168,8 +180,7 @@ impl WorldGenerator {
 
         let local_x = world_x - origin_x;
         let local_z = world_z - origin_z;
-        if !(0..CHUNK_SIZE as i64).contains(&local_x)
-            || !(0..CHUNK_SIZE as i64).contains(&local_z)
+        if !(0..CHUNK_SIZE as i64).contains(&local_x) || !(0..CHUNK_SIZE as i64).contains(&local_z)
         {
             return;
         }
