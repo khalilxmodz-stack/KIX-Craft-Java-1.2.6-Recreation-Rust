@@ -39,9 +39,42 @@ impl ChunkMesh {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum BlockFace {
+    Top,
+    Bottom,
+    East,
+    West,
+    South,
+    North,
+}
+
+impl BlockFace {
+    const ALL: [Self; 6] = [
+        Self::Top,
+        Self::Bottom,
+        Self::East,
+        Self::West,
+        Self::South,
+        Self::North,
+    ];
+
+    const fn index(self) -> usize {
+        match self {
+            Self::Top => 0,
+            Self::Bottom => 1,
+            Self::East => 2,
+            Self::West => 3,
+            Self::South => 4,
+            Self::North => 5,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct BlockTextureMap {
-    tiles: BTreeMap<u8, u32>,
+    tiles: BTreeMap<u8, [u32; 6]>,
+    occludes: BTreeMap<u8, bool>,
     fallback_tile: u32,
 }
 
@@ -50,20 +83,41 @@ impl BlockTextureMap {
     pub fn new(fallback_tile: u32) -> Self {
         Self {
             tiles: BTreeMap::new(),
+            occludes: BTreeMap::new(),
             fallback_tile,
         }
     }
 
+    /// Assigns one tile to every face of a block.
     pub fn set(&mut self, block: BlockId, tile_index: u32) {
-        self.tiles.insert(block.raw(), tile_index);
+        self.tiles.insert(block.raw(), [tile_index; 6]);
+    }
+
+    /// Assigns a texture tile to one face (useful for grass, logs, and similar blocks).
+    pub fn set_face(&mut self, block: BlockId, face: BlockFace, tile_index: u32) {
+        let tiles = self
+            .tiles
+            .entry(block.raw())
+            .or_insert([self.fallback_tile; 6]);
+        tiles[face.index()] = tile_index;
+    }
+
+    /// Controls whether neighbouring blocks may hide this block's face.
+    pub fn set_occludes(&mut self, block: BlockId, occludes: bool) {
+        self.occludes.insert(block.raw(), occludes);
     }
 
     #[must_use]
-    pub fn tile_for(&self, block: BlockId) -> u32 {
+    pub fn tile_for(&self, block: BlockId, face: BlockFace) -> u32 {
         self.tiles
             .get(&block.raw())
-            .copied()
+            .map(|tiles| tiles[face.index()])
             .unwrap_or(self.fallback_tile)
+    }
+
+    #[must_use]
+    pub fn occludes_faces(&self, block: BlockId) -> bool {
+        self.occludes.get(&block.raw()).copied().unwrap_or(true)
     }
 }
 
@@ -119,9 +173,9 @@ pub fn build_chunk_mesh(
                     continue;
                 }
 
-                let region = atlas.tile_uv(texture_map.tile_for(block))?;
-                for face in Face::ALL {
-                    if is_face_visible(chunk, x, y, z, face) {
+                for face in BlockFace::ALL {
+                    if is_face_visible(chunk, texture_map, x, y, z, block, face) {
+                        let region = atlas.tile_uv(texture_map.tile_for(block, face))?;
                         append_face(&mut mesh, x, y, z, face, region);
                         mesh.visible_faces += 1;
                     }
@@ -133,26 +187,7 @@ pub fn build_chunk_mesh(
     Ok(mesh)
 }
 
-#[derive(Clone, Copy)]
-enum Face {
-    Top,
-    Bottom,
-    East,
-    West,
-    South,
-    North,
-}
-
-impl Face {
-    const ALL: [Self; 6] = [
-        Self::Top,
-        Self::Bottom,
-        Self::East,
-        Self::West,
-        Self::South,
-        Self::North,
-    ];
-
+impl BlockFace {
     const fn offset(self) -> [i32; 3] {
         match self {
             Self::Top => [0, 1, 0],
@@ -200,7 +235,15 @@ impl Face {
     }
 }
 
-fn is_face_visible(chunk: &Chunk, x: i32, y: i32, z: i32, face: Face) -> bool {
+fn is_face_visible(
+    chunk: &Chunk,
+    texture_map: &BlockTextureMap,
+    x: i32,
+    y: i32,
+    z: i32,
+    block: BlockId,
+    face: BlockFace,
+) -> bool {
     let [dx, dy, dz] = face.offset();
     let nx = x + dx;
     let ny = y + dy;
@@ -217,7 +260,9 @@ fn is_face_visible(chunk: &Chunk, x: i32, y: i32, z: i32, face: Face) -> bool {
         return true;
     };
 
-    chunk.get_block(neighbour).is_air()
+    let neighbour_block = chunk.get_block(neighbour);
+    neighbour_block.is_air()
+        || (neighbour_block != block && !texture_map.occludes_faces(neighbour_block))
 }
 
 fn append_face(mesh: &mut ChunkMesh, x: i32, y: i32, z: i32, face: Face, region: TextureRegion) {
@@ -242,7 +287,7 @@ fn append_face(mesh: &mut ChunkMesh, x: i32, y: i32, z: i32, face: Face, region:
 
 #[cfg(test)]
 mod tests {
-    use super::{build_chunk_mesh, BlockTextureMap};
+    use super::{build_chunk_mesh, BlockFace, BlockTextureMap};
     use crate::block::BlockId;
     use crate::chunk::Chunk;
     use crate::coordinates::{ChunkPos, LocalBlockPos};
@@ -291,6 +336,54 @@ mod tests {
 
         assert_eq!(mesh.visible_faces, 10);
         assert_eq!(mesh.vertex_count(), 60);
+    }
+
+    #[test]
+    fn block_faces_can_use_different_atlas_tiles() {
+        let atlas = block_atlas();
+        let mut chunk = Chunk::new(ChunkPos::new(0, 0));
+        let mut textures = BlockTextureMap::new(0);
+        let stone = BlockId::STONE;
+
+        textures.set(stone, 0);
+        textures.set_face(stone, BlockFace::Top, 5);
+        textures.set_face(stone, BlockFace::Bottom, 6);
+        chunk.set_block(
+            LocalBlockPos::new(3, 12, 4).expect("valid local coordinate"),
+            stone,
+        );
+
+        let mesh = build_chunk_mesh(ChunkPos::new(0, 0), &chunk, &atlas, &textures)
+            .expect("mesh with per-face texture mapping builds");
+
+        let top_region = atlas.tile_uv(5).expect("top tile exists");
+        let bottom_region = atlas.tile_uv(6).expect("bottom tile exists");
+        assert_eq!(mesh.vertices[0].uv, [top_region.u_min, top_region.v_min]);
+        assert_eq!(mesh.vertices[6].uv, [bottom_region.u_min, bottom_region.v_min]);
+    }
+
+    #[test]
+    fn non_occluding_neighbour_keeps_the_shared_surface_visible() {
+        let atlas = block_atlas();
+        let mut chunk = Chunk::new(ChunkPos::new(0, 0));
+        let mut textures = BlockTextureMap::new(0);
+        let water = BlockId::WATER_STILL;
+
+        chunk.set_block(
+            LocalBlockPos::new(4, 20, 7).expect("valid local coordinate"),
+            water,
+        );
+        chunk.set_block(
+            LocalBlockPos::new(5, 20, 7).expect("valid local coordinate"),
+            BlockId::STONE,
+        );
+        textures.set_occludes(water, false);
+
+        let mesh = build_chunk_mesh(ChunkPos::new(0, 0), &chunk, &atlas, &textures)
+            .expect("mixed transparent mesh builds");
+
+        assert_eq!(mesh.visible_faces, 11);
+        assert_eq!(mesh.vertex_count(), 66);
     }
 
     #[test]
