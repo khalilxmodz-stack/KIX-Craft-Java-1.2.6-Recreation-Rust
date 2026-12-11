@@ -169,14 +169,22 @@ impl PlayerPhysics {
                 .clamp(0.0, f32::from(u8::MAX)) as u8;
             self.health = (self.health - f32::from(fall_damage)).max(0.0);
             self.fall_distance = 0.0;
-            let ground_drag = self.ground_drag(world);
-            self.velocity_x *= ground_drag;
-            self.velocity_z *= ground_drag;
         } else {
             self.fall_distance += downward_distance;
-            self.velocity_x *= AIR_DRAG;
-            self.velocity_z *= AIR_DRAG;
         }
+
+        let horizontal_drag = if in_water {
+            WATER_DRAG
+        } else if in_lava {
+            LAVA_DRAG
+        } else if self.on_ground {
+            self.ground_drag(world)
+        } else {
+            AIR_DRAG
+        };
+        self.velocity_x *= horizontal_drag;
+        self.velocity_z *= horizontal_drag;
+
         self.velocity_y *= if in_water {
             WATER_DRAG
         } else if in_lava {
