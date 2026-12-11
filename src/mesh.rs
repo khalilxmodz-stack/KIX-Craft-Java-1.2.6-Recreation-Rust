@@ -138,6 +138,11 @@ impl BlockTextureMap {
     }
 
     #[must_use]
+    pub fn has_mapping(&self, block: BlockId) -> bool {
+        self.tiles.contains_key(&block.raw())
+    }
+
+    #[must_use]
     pub fn tile_for(&self, block: BlockId, face: BlockFace) -> u32 {
         self.tiles
             .get(&block.raw())
@@ -199,7 +204,7 @@ pub fn build_chunk_mesh(
                     .ok_or(MeshError::InvalidLocalCoordinate)?;
                 let block = chunk.get_block(local);
 
-                if block.is_air() {
+                if block.is_air() || !texture_map.has_mapping(block) {
                     continue;
                 }
 
