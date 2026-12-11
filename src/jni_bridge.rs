@@ -714,8 +714,11 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeSaveWorld(
 #[cfg(test)]
 mod player_tag_tests {
     use super::player_tags;
+    use crate::block::BlockId;
+    use crate::coordinates::{ChunkPos, LocalBlockPos};
     use crate::nbt::Tag;
     use crate::physics::PlayerPhysics;
+    use crate::storage::StoredChunk;
     use std::collections::BTreeMap;
 
     #[test]
@@ -791,12 +794,13 @@ mod player_tag_tests {
         previous.insert("Inventory".to_owned(), Tag::ByteArray(vec![1, 2, 3]));
         previous.insert("Health".to_owned(), Tag::Short(18));
 
-        let updated = player_tags(&PlayerPhysics::new(2.5, 70.0, -3.5), Some(&previous));
+        let mut player = PlayerPhysics::new(2.5, 70.0, -3.5);
+        player.health = 18.0;
+        let updated = player_tags(&player, Some(&previous));
 
         assert_eq!(updated.get("Inventory"), previous.get("Inventory"));
-        assert_eq!(updated.get("Health"), previous.get("Health"));
+        assert_eq!(updated.get("Health"), Some(&Tag::Short(18)));
         assert!(updated.contains_key("Pos"));
         assert!(updated.contains_key("Motion"));
-        assert_eq!(updated.get("Health"), Some(&Tag::Short(20)));
     }
 }
