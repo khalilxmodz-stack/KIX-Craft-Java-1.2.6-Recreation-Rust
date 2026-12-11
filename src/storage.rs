@@ -16,12 +16,11 @@ use flate2::Compression;
 
 use crate::block::BlockId;
 use crate::chunk::{Chunk, ChunkDataError};
-use crate::coordinates::{ChunkPos, LocalBlockPos};
+use crate::coordinates::{BlockPos, ChunkPos, LocalBlockPos};
 use crate::nbt::{NamedTag, NbtError, Tag, TagType};
+use crate::nibble::{NibbleArray, NibbleArrayError};
+pub use crate::nibble::NIBBLE_ARRAY_LENGTH;
 use crate::CHUNK_VOLUME;
-
-/// Number of bytes in one nibble array for a 16 x 128 x 16 chunk.
-pub const NIBBLE_ARRAY_LENGTH: usize = CHUNK_VOLUME / 2;
 
 /// Number of height-map entries in one chunk.
 pub const HEIGHT_MAP_LENGTH: usize = 16 * 16;
@@ -90,6 +89,101 @@ impl StoredChunk {
     /// Sets one block in the chunk without discarding any retained NBT metadata.
     pub fn set_block(&mut self, local: LocalBlockPos, block: BlockId) -> bool {
         self.chunk.set_block(local, block)
+    }
+
+    /// Reads one packed four-bit field such as Data, SkyLight, or BlockLight.
+    pub fn read_nibble_array(&self, field: &str) -> Result<Option<NibbleArray>, StorageError> {
+        match self.level_data.get(field) {
+            None => Ok(None),
+            Some(Tag::ByteArray(bytes)) => Ok(Some(NibbleArray::from_raw(bytes)?)),
+            Some(_) => Err(StorageError::InvalidTag(
+                "chunk nibble field must be a byte array",
+            )),
+        }
+    }
+
+    /// Replaces one packed four-bit field while keeping the rest of the chunk NBT intact.
+    pub fn write_nibble_array(&mut self, field: impl Into<String>, array: NibbleArray) {
+        self.level_data
+            .insert(field.into(), Tag::ByteArray(array.into_bytes()));
+    }
+}
+
+/// Typed fields from the legacy level.dat Data compound.
+///
+/// Extra tags and the optional Player compound are retained when metadata is loaded and saved.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WorldMetadata {
+    pub random_seed: i64,
+    pub spawn: BlockPos,
+    pub time: i64,
+    pub size_on_disk: i64,
+    pub last_played: i64,
+    pub player: Option<BTreeMap<String, Tag>>,
+    pub extra: BTreeMap<String, Tag>,
+}
+
+impl WorldMetadata {
+    #[must_use]
+    pub fn new(random_seed: i64, spawn: BlockPos) -> Self {
+        Self {
+            random_seed,
+            spawn,
+            time: 0,
+            size_on_disk: 0,
+            last_played: 0,
+            player: None,
+            extra: BTreeMap::new(),
+        }
+    }
+
+    fn from_data_tags(mut data: BTreeMap<String, Tag>) -> Result<Self, StorageError> {
+        let random_seed = take_i64_field(&mut data, "RandomSeed")?;
+        let spawn = BlockPos::new(
+            take_i32_field(&mut data, "SpawnX")?,
+            take_i32_field(&mut data, "SpawnY")?,
+            take_i32_field(&mut data, "SpawnZ")?,
+        );
+        let time = take_i64_field(&mut data, "Time")?;
+        let size_on_disk = take_i64_field(&mut data, "SizeOnDisk")?;
+        let last_played = take_i64_field(&mut data, "LastPlayed")?;
+
+        let player = match data.remove("Player") {
+            Some(Tag::Compound(player)) => Some(player),
+            Some(_) => {
+                return Err(StorageError::InvalidTag(
+                    "level.dat Player must be a compound",
+                ))
+            }
+            None => None,
+        };
+
+        Ok(Self {
+            random_seed,
+            spawn,
+            time,
+            size_on_disk,
+            last_played,
+            player,
+            extra: data,
+        })
+    }
+
+    fn to_data_tags(&self) -> BTreeMap<String, Tag> {
+        let mut data = self.extra.clone();
+        data.insert("RandomSeed".to_owned(), Tag::Long(self.random_seed));
+        data.insert("SpawnX".to_owned(), Tag::Int(self.spawn.x));
+        data.insert("SpawnY".to_owned(), Tag::Int(self.spawn.y));
+        data.insert("SpawnZ".to_owned(), Tag::Int(self.spawn.z));
+        data.insert("Time".to_owned(), Tag::Long(self.time));
+        data.insert("SizeOnDisk".to_owned(), Tag::Long(self.size_on_disk));
+        data.insert("LastPlayed".to_owned(), Tag::Long(self.last_played));
+
+        if let Some(player) = &self.player {
+            data.insert("Player".to_owned(), Tag::Compound(player.clone()));
+        }
+
+        data
     }
 }
 
@@ -219,6 +313,18 @@ impl LegacyWorldStore {
         }
     }
 
+    /// Loads typed world settings and spawn information from level.dat.
+    pub fn load_metadata(&self) -> Result<Option<WorldMetadata>, StorageError> {
+        self.load_level_data()?
+            .map(WorldMetadata::from_data_tags)
+            .transpose()
+    }
+
+    /// Saves typed world settings while preserving unknown metadata tags.
+    pub fn save_metadata(&self, metadata: &WorldMetadata) -> Result<(), StorageError> {
+        self.save_level_data(metadata.to_data_tags())
+    }
+
     /// Saves the Data compound with the legacy level.dat_new / level.dat_old rotation.
     pub fn save_level_data(&self, data: BTreeMap<String, Tag>) -> Result<(), StorageError> {
         fs::create_dir_all(&self.root)?;
@@ -260,6 +366,7 @@ pub enum StorageError {
     Io(io::Error),
     Nbt(NbtError),
     ChunkData(ChunkDataError),
+    NibbleArray(NibbleArrayError),
     InvalidTag(&'static str),
     MissingLevelTag,
     MissingBlocksTag,
@@ -272,6 +379,7 @@ impl fmt::Display for StorageError {
             Self::Io(error) => write!(formatter, "world storage I/O error: {error}"),
             Self::Nbt(error) => write!(formatter, "world NBT error: {error}"),
             Self::ChunkData(error) => write!(formatter, "chunk block data error: {error}"),
+            Self::NibbleArray(error) => write!(formatter, "chunk nibble data error: {error}"),
             Self::InvalidTag(message) => write!(formatter, "invalid world NBT: {message}"),
             Self::MissingLevelTag => write!(formatter, "chunk NBT is missing its Level compound"),
             Self::MissingBlocksTag => write!(formatter, "chunk NBT is missing Level.Blocks"),
@@ -286,6 +394,7 @@ impl Error for StorageError {
             Self::Io(error) => Some(error),
             Self::Nbt(error) => Some(error),
             Self::ChunkData(error) => Some(error),
+            Self::NibbleArray(error) => Some(error),
             _ => None,
         }
     }
@@ -306,6 +415,12 @@ impl From<NbtError> for StorageError {
 impl From<ChunkDataError> for StorageError {
     fn from(error: ChunkDataError) -> Self {
         Self::ChunkData(error)
+    }
+}
+
+impl From<NibbleArrayError> for StorageError {
+    fn from(error: NibbleArrayError) -> Self {
+        Self::NibbleArray(error)
     }
 }
 
@@ -378,11 +493,40 @@ fn to_base36_signed(value: i32) -> String {
     }
 }
 
+fn take_i64_field(
+    data: &mut BTreeMap<String, Tag>,
+    field: &'static str,
+) -> Result<i64, StorageError> {
+    match data.remove(field) {
+        None => Ok(0),
+        Some(Tag::Long(value)) => Ok(value),
+        Some(_) => Err(StorageError::InvalidTag(
+            "level.dat long metadata field has the wrong NBT type",
+        )),
+    }
+}
+
+fn take_i32_field(
+    data: &mut BTreeMap<String, Tag>,
+    field: &'static str,
+) -> Result<i32, StorageError> {
+    match data.remove(field) {
+        None => Ok(0),
+        Some(Tag::Int(value)) => Ok(value),
+        Some(_) => Err(StorageError::InvalidTag(
+            "level.dat integer metadata field has the wrong NBT type",
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{LegacyWorldStore, StoredChunk, HEIGHT_MAP_LENGTH, NIBBLE_ARRAY_LENGTH};
+    use super::{
+        LegacyWorldStore, StoredChunk, WorldMetadata, HEIGHT_MAP_LENGTH, NIBBLE_ARRAY_LENGTH,
+    };
     use crate::block::BlockId;
-    use crate::coordinates::{ChunkPos, LocalBlockPos};
+    use crate::coordinates::{BlockPos, ChunkPos, LocalBlockPos};
+    use crate::nibble::NibbleArray;
     use crate::nbt::Tag;
     use std::collections::BTreeMap;
     use std::fs;
@@ -488,6 +632,54 @@ mod tests {
         assert_eq!(loaded.get("Time"), Some(&Tag::Long(40)));
         assert!(root.join("level.dat_old").is_file());
 
+        fs::remove_dir_all(root).expect("temporary world removed");
+    }
+
+    #[test]
+    fn chunk_nibble_arrays_round_trip_through_nbt_fields() {
+        let mut stored = StoredChunk::new(ChunkPos::new(2, 3));
+        let first = LocalBlockPos::new(0, 0, 0).expect("valid local position");
+        let second = LocalBlockPos::new(0, 1, 0).expect("valid local position");
+        let mut data = NibbleArray::new_zeroed();
+
+        data.set(first, 10);
+        data.set(second, 3);
+        stored.write_nibble_array("Data", data);
+
+        let loaded = stored
+            .read_nibble_array("Data")
+            .expect("nibble field is valid")
+            .expect("Data field exists");
+
+        assert_eq!(loaded.get(first), 10);
+        assert_eq!(loaded.get(second), 3);
+        assert_eq!(loaded.as_bytes()[0], 0x3A);
+    }
+
+    #[test]
+    fn typed_world_metadata_keeps_player_and_unknown_fields() {
+        let root = temporary_world_path("typed-metadata");
+        let store = LegacyWorldStore::new(&root);
+        let mut metadata = WorldMetadata::new(123456, BlockPos::new(12, 64, -9));
+        metadata.time = 987;
+        metadata.size_on_disk = 65536;
+        metadata.last_played = 1700000000;
+        metadata.extra.insert("GameType".to_owned(), Tag::Int(0));
+
+        let mut player = BTreeMap::new();
+        player.insert("Dimension".to_owned(), Tag::Int(0));
+        metadata.player = Some(player);
+
+        store
+            .save_metadata(&metadata)
+            .expect("metadata save succeeds");
+
+        let loaded = store
+            .load_metadata()
+            .expect("metadata load succeeds")
+            .expect("metadata exists");
+
+        assert_eq!(loaded, metadata);
         fs::remove_dir_all(root).expect("temporary world removed");
     }
 

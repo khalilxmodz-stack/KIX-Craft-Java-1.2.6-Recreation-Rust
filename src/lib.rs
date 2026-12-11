@@ -9,6 +9,7 @@ pub mod block;
 pub mod chunk;
 pub mod coordinates;
 pub mod nbt;
+pub mod nibble;
 pub mod storage;
 pub mod world;
 
@@ -16,7 +17,8 @@ pub use block::BlockId;
 pub use chunk::{Chunk, ChunkDataError, CHUNK_VOLUME};
 pub use coordinates::{BlockPos, ChunkPos, LocalBlockPos};
 pub use nbt::{NamedTag, NbtError, Tag, TagType};
-pub use storage::{LegacyWorldStore, StorageError, StoredChunk};
+pub use nibble::{NibbleArray, NibbleArrayError, NIBBLE_ARRAY_LENGTH, NIBBLE_COUNT};
+pub use storage::{LegacyWorldStore, StorageError, StoredChunk, WorldMetadata};
 pub use world::World;
 
 /// Target game version used for compatibility work.
