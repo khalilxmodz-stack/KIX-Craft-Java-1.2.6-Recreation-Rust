@@ -109,15 +109,7 @@ impl WorldGenerator {
         let (cell_z, frac_z) = (local_z / 4, (local_z % 4) as f64 / 4.0);
         for y in (0..WORLD_HEIGHT).rev() {
             let (cell_y, frac_y) = (y / 8, (y % 8) as f64 / 8.0);
-            if interpolate_density(
-                &density,
-                cell_x,
-                cell_y,
-                cell_z,
-                frac_x,
-                frac_y,
-                frac_z,
-            ) > 0.0 {
+            if interpolate_density(&density, cell_x, cell_y, cell_z, frac_x, frac_y, frac_z) > 0.0 {
                 return y as i32;
             }
         }
@@ -134,27 +126,27 @@ impl WorldGenerator {
             for grid_z in 0..DENSITY_XZ {
                 let gx = origin_grid_x + grid_x as i64;
                 let gz = origin_grid_z + grid_z as i64;
-                let (temperature, rainfall) =
-                    self.biomes.climate(gx * 4 + 2, gz * 4 + 2);
+                let (temperature, rainfall) = self.biomes.climate(gx * 4 + 2, gz * 4 + 2);
                 let humidity = temperature * rainfall;
                 let biome_weight = 1.0 - (1.0 - humidity).powi(4);
 
-                let mut depth = (self.noise.depth.sample(
-                    gx as f64 * 1.121,
-                    10.0,
-                    gz as f64 * 1.121,
-                ) + 256.0)
-                    / 512.0;
+                let mut depth =
+                    (self
+                        .noise
+                        .depth
+                        .sample(gx as f64 * 1.121, 10.0, gz as f64 * 1.121)
+                        + 256.0)
+                        / 512.0;
                 depth *= biome_weight;
                 if depth > 1.0 {
                     depth = 1.0;
                 }
 
-                let mut scale = self.noise.scale.sample(
-                    gx as f64 * 200.0,
-                    10.0,
-                    gz as f64 * 200.0,
-                ) / 8000.0;
+                let mut scale = self
+                    .noise
+                    .scale
+                    .sample(gx as f64 * 200.0, 10.0, gz as f64 * 200.0)
+                    / 8000.0;
                 if scale < 0.0 {
                     scale = -scale * 0.3;
                 }
@@ -191,16 +183,16 @@ impl WorldGenerator {
                     let x = gx as f64;
                     let z = gz as f64;
                     let y = gy;
-                    let low = self.noise.min_limit.sample(
-                        x * 684.412,
-                        y * 684.412,
-                        z * 684.412,
-                    ) / 512.0;
-                    let high = self.noise.max_limit.sample(
-                        x * 684.412,
-                        y * 684.412,
-                        z * 684.412,
-                    ) / 512.0;
+                    let low = self
+                        .noise
+                        .min_limit
+                        .sample(x * 684.412, y * 684.412, z * 684.412)
+                        / 512.0;
+                    let high = self
+                        .noise
+                        .max_limit
+                        .sample(x * 684.412, y * 684.412, z * 684.412)
+                        / 512.0;
                     let selector = (self.noise.main.sample(
                         x * (684.412 / 80.0),
                         y * (684.412 / 160.0),
@@ -263,9 +255,14 @@ impl WorldGenerator {
                                 let fz = sub_z as f64 / 4.0;
                                 let local_z = cell_z * 4 + sub_z;
                                 let value = lerp(start, end, fz);
-                                let block = if value > 0.0 { BlockId::STONE } else { BlockId::AIR };
-                                let local = LocalBlockPos::new(local_x as u8, y as u8, local_z as u8)
-                                    .expect("density interpolation remains inside the chunk");
+                                let block = if value > 0.0 {
+                                    BlockId::STONE
+                                } else {
+                                    BlockId::AIR
+                                };
+                                let local =
+                                    LocalBlockPos::new(local_x as u8, y as u8, local_z as u8)
+                                        .expect("density interpolation remains inside the chunk");
                                 chunk.set_block(local, block);
                             }
                         }
@@ -293,32 +290,30 @@ impl WorldGenerator {
                 let wx = origin_x + x as i64;
                 let wz = origin_z + z as i64;
                 let index = x * 16 + z;
-                noise_a[index] = self.noise.surface_a.sample(
-                    wx as f64 * 0.03125,
-                    wz as f64 * 0.03125,
-                    0.0,
-                );
-                noise_b[index] = self.noise.surface_a.sample(
-                    wz as f64 * 0.03125,
-                    109.0134,
-                    wx as f64 * 0.03125,
-                );
-                noise_c[index] = self.noise.surface_b.sample(
-                    wx as f64 * 0.0625,
-                    wz as f64 * 0.0625,
-                    0.0,
-                );
+                noise_a[index] =
+                    self.noise
+                        .surface_a
+                        .sample(wx as f64 * 0.03125, wz as f64 * 0.03125, 0.0);
+                noise_b[index] =
+                    self.noise
+                        .surface_a
+                        .sample(wz as f64 * 0.03125, 109.0134, wx as f64 * 0.03125);
+                noise_c[index] =
+                    self.noise
+                        .surface_b
+                        .sample(wx as f64 * 0.0625, wz as f64 * 0.0625, 0.0);
             }
         }
 
         for x in 0..16 {
             for z in 0..16 {
                 let index = x * 16 + z;
-                let biome = self.biomes.biome_at(origin_x + x as i64, origin_z + z as i64);
+                let biome = self
+                    .biomes
+                    .biome_at(origin_x + x as i64, origin_z + z as i64);
                 let sandy_surface = noise_a[index] + random.next_double() * 0.2 > 0.0;
                 let gravel_surface = noise_b[index] + random.next_double() * 0.2 > 3.0;
-                let thickness =
-                    (noise_c[index] / 3.0 + 3.0 + random.next_double() * 0.25) as i32;
+                let thickness = (noise_c[index] / 3.0 + 3.0 + random.next_double() * 0.25) as i32;
                 let mut remaining = -1;
                 let mut top = biome.top_block;
                 let mut filler = biome.filler_block;
@@ -404,8 +399,8 @@ impl WorldGenerator {
                     for _ in 0..branches {
                         let yaw = f64::from(random.next_float()) * core::f64::consts::TAU;
                         let pitch = (f64::from(random.next_float()) - 0.5) * 2.0 / 8.0;
-                        let width = f64::from(random.next_float()) * 2.0
-                            + f64::from(random.next_float());
+                        let width =
+                            f64::from(random.next_float()) * 2.0 + f64::from(random.next_float());
                         self.carve_tunnel_path(
                             chunk,
                             target,
@@ -476,15 +471,13 @@ impl WorldGenerator {
             step = total_steps / 2;
             recursive = 1;
         }
-        let split_at =
-            random.next_int((total_steps / 2) as u32) as i32 + total_steps / 4;
+        let split_at = random.next_int((total_steps / 2) as u32) as i32 + total_steps / 4;
         let wide = random.next_int(6) == 0;
 
         while step < total_steps {
             let radius = 1.5
-                + f64::from(
-                    (step as f32 * core::f32::consts::PI / total_steps as f32).sin(),
-                ) * width;
+                + f64::from((step as f32 * core::f32::consts::PI / total_steps as f32).sin())
+                    * width;
             let radius_y = radius * vertical_scale;
             let pitch_cos = pitch.cos();
             x += yaw.cos() * pitch_cos;
@@ -496,12 +489,12 @@ impl WorldGenerator {
             yaw += direction_drift * 0.1;
             direction_drift *= 0.9;
             yaw_drift *= 0.75;
-            direction_drift +=
-                (f64::from(random.next_float()) - f64::from(random.next_float()))
-                    * f64::from(random.next_float()) * 2.0;
-            yaw_drift +=
-                (f64::from(random.next_float()) - f64::from(random.next_float()))
-                    * f64::from(random.next_float()) * 4.0;
+            direction_drift += (f64::from(random.next_float()) - f64::from(random.next_float()))
+                * f64::from(random.next_float())
+                * 2.0;
+            yaw_drift += (f64::from(random.next_float()) - f64::from(random.next_float()))
+                * f64::from(random.next_float())
+                * 4.0;
 
             if recursive == 0 && step == split_at && width > 1.0 {
                 let first_width = f64::from(random.next_float()) * 0.5 + 0.5;
@@ -544,9 +537,7 @@ impl WorldGenerator {
                 let dz = z - source_center_z;
                 let remaining = (total_steps - step) as f64;
                 let max_distance = width + 2.0 + 16.0;
-                if dx * dx + dz * dz - remaining * remaining
-                    > max_distance * max_distance
-                {
+                if dx * dx + dz * dz - remaining * remaining > max_distance * max_distance {
                     return;
                 }
                 if x < source_center_x - 16.0 - radius * 2.0
@@ -643,10 +634,7 @@ impl WorldGenerator {
     ) -> bool {
         let origin_x = target.x.saturating_mul(16);
         let origin_z = target.z.saturating_mul(16);
-        max_x >= origin_x
-            && min_x < origin_x + 16
-            && max_z >= origin_z
-            && min_z < origin_z + 16
+        max_x >= origin_x && min_x < origin_x + 16 && max_z >= origin_z && min_z < origin_z + 16
     }
 
     fn populate_legacy_features(&self, position: ChunkPos, chunk: &mut Chunk) {
@@ -682,15 +670,7 @@ impl WorldGenerator {
                     y -= 1;
                 }
                 y -= 4;
-                carve_lake(
-                    chunk,
-                    position,
-                    &mut random,
-                    x,
-                    y,
-                    z,
-                    BlockId::LAVA_STILL,
-                );
+                carve_lake(chunk, position, &mut random, x, y, z, BlockId::LAVA_STILL);
             }
         }
 
@@ -732,11 +712,10 @@ impl WorldGenerator {
             for local_z in 0..16_u8 {
                 let world_x = origin_x + i64::from(local_x);
                 let world_z = origin_z + i64::from(local_z);
-                let tree_signal = self.noise.tree.sample(
-                    world_x as f64 * 0.5,
-                    10.0,
-                    world_z as f64 * 0.5,
-                );
+                let tree_signal =
+                    self.noise
+                        .tree
+                        .sample(world_x as f64 * 0.5, 10.0, world_z as f64 * 0.5);
                 let density_hash = hash(self.seed ^ 0x5452_4545, world_x, world_z);
                 if density_hash % 173 != 0 || tree_signal < -0.35 {
                     continue;
@@ -748,17 +727,18 @@ impl WorldGenerator {
                 let ground = (1..128_i32)
                     .rev()
                     .find(|&y| {
-                        chunk.get_block(
-                            LocalBlockPos::new(local_x, y as u8, local_z)
-                                .expect("tree scan coordinate valid"),
-                        ).is_solid_for_player()
+                        chunk
+                            .get_block(
+                                LocalBlockPos::new(local_x, y as u8, local_z)
+                                    .expect("tree scan coordinate valid"),
+                            )
+                            .is_solid_for_player()
                     })
                     .unwrap_or(0);
                 if ground <= SEA_LEVEL + 3 || ground + 6 >= WORLD_HEIGHT as i32 {
                     continue;
                 }
-                let tree_height = 4
-                    + (hash(self.seed ^ 0x4C45_4146, world_x, world_z) % 2) as i32;
+                let tree_height = 4 + (hash(self.seed ^ 0x4C45_4146, world_x, world_z) % 2) as i32;
                 for offset in 1..=tree_height {
                     set_global(
                         chunk,
@@ -995,7 +975,14 @@ fn carve_dungeon(
             }
         }
     }
-    set_global(chunk, position, center_x, center_y, center_z, BlockId::MOB_SPAWNER);
+    set_global(
+        chunk,
+        position,
+        center_x,
+        center_y,
+        center_z,
+        BlockId::MOB_SPAWNER,
+    );
     true
 }
 
@@ -1108,14 +1095,7 @@ fn world_to_local(position: ChunkPos, x: i32, y: i32, z: i32) -> Option<LocalBlo
     LocalBlockPos::new(x.rem_euclid(16) as u8, y as u8, z.rem_euclid(16) as u8)
 }
 
-fn set_global(
-    chunk: &mut Chunk,
-    position: ChunkPos,
-    x: i32,
-    y: i32,
-    z: i32,
-    block: BlockId,
-) {
+fn set_global(chunk: &mut Chunk, position: ChunkPos, x: i32, y: i32, z: i32, block: BlockId) {
     if let Some(local) = world_to_local(position, x, y, z) {
         chunk.set_block(local, block);
     }
@@ -1160,10 +1140,17 @@ mod tests {
                 assert_eq!(bedrock, BlockId::BEDROCK);
                 let top = (1..128)
                     .rev()
-                    .find(|&y| !chunk.get_block(LocalBlockPos::new(x, y, z).unwrap()).is_air())
+                    .find(|&y| {
+                        !chunk
+                            .get_block(LocalBlockPos::new(x, y, z).unwrap())
+                            .is_air()
+                    })
                     .unwrap();
                 let top_block = chunk.get_block(LocalBlockPos::new(x, top, z).unwrap());
-                assert!(matches!(top_block, BlockId::GRASS | BlockId::SAND | BlockId::SNOW_BLOCK));
+                assert!(matches!(
+                    top_block,
+                    BlockId::GRASS | BlockId::SAND | BlockId::SNOW_BLOCK
+                ));
             }
         }
     }
