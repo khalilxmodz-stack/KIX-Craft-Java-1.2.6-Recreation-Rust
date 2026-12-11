@@ -1,7 +1,6 @@
 //! Player movement and axis-separated block collision for KIX Craft.
 //! Dimensions and eye offset match the values found in the Alpha 1.2.6 reference.
 
-use crate::block::BlockId;
 use crate::coordinates::{BlockPos, ChunkPos};
 use crate::world::World;
 
