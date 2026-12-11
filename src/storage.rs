@@ -52,14 +52,14 @@ impl StoredChunk {
         level_data.insert(
             "Entities".to_owned(),
             Tag::List {
-                element_type: TagType::Compound,
+                element_type: TagType::Byte,
                 elements: Vec::new(),
             },
         );
         level_data.insert(
             "TileEntities".to_owned(),
             Tag::List {
-                element_type: TagType::Compound,
+                element_type: TagType::Byte,
                 elements: Vec::new(),
             },
         );
