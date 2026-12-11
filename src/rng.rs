@@ -18,11 +18,7 @@ impl JavaRandom {
     }
 
     fn next_bits(&mut self, bits: u32) -> u32 {
-        self.seed = self
-            .seed
-            .wrapping_mul(0x5DEECE66D)
-            .wrapping_add(0xB)
-            & ((1_u64 << 48) - 1);
+        self.seed = self.seed.wrapping_mul(0x5DEECE66D).wrapping_add(0xB) & ((1_u64 << 48) - 1);
         (self.seed >> (48 - bits)) as u32
     }
 
@@ -76,9 +72,17 @@ mod tests {
     #[test]
     fn reseeding_replays_the_same_sequence() {
         let mut random = JavaRandom::new(1234);
-        let first = [random.next_int(17), random.next_int(1000), random.next_int(5)];
+        let first = [
+            random.next_int(17),
+            random.next_int(1000),
+            random.next_int(5),
+        ];
         random.set_seed(1234);
-        let second = [random.next_int(17), random.next_int(1000), random.next_int(5)];
+        let second = [
+            random.next_int(17),
+            random.next_int(1000),
+            random.next_int(5),
+        ];
         assert_eq!(first, second);
     }
 }

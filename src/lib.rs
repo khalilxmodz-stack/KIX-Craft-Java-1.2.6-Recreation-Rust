@@ -5,8 +5,8 @@
 
 #![deny(unsafe_code)]
 
-pub mod block;
 pub mod biome;
+pub mod block;
 pub mod camera;
 pub mod chunk;
 pub mod coordinates;
@@ -15,8 +15,8 @@ pub mod coordinates;
 pub mod jni_bridge;
 pub mod mesh;
 pub mod nbt;
-pub mod noise;
 pub mod nibble;
+pub mod noise;
 pub mod physics;
 pub mod rng;
 pub mod storage;
@@ -31,10 +31,10 @@ pub use chunk::{Chunk, ChunkDataError, CHUNK_VOLUME};
 pub use coordinates::{BlockPos, ChunkPos, LocalBlockPos};
 pub use mesh::{build_chunk_mesh, BlockFace, BlockTextureMap, ChunkMesh, MeshError, MeshVertex};
 pub use nbt::{NamedTag, NbtError, Tag, TagType};
-pub use noise::{OctavePerlin, OctaveSimplex, PerlinNoise, SimplexNoise};
-pub use rng::JavaRandom;
 pub use nibble::{NibbleArray, NibbleArrayError, NIBBLE_ARRAY_LENGTH, NIBBLE_COUNT};
+pub use noise::{OctavePerlin, OctaveSimplex, PerlinNoise, SimplexNoise};
 pub use physics::{PlayerPhysics, PlayerStep, PLAYER_EYE_HEIGHT, PLAYER_HEIGHT, PLAYER_WIDTH};
+pub use rng::JavaRandom;
 pub use storage::{LegacyWorldStore, StorageError, StoredChunk, WorldMetadata};
 pub use texture::{DecodedTexture, TextureAtlas, TextureCatalog, TextureError, TextureRegion};
 pub use world::World;

@@ -166,9 +166,18 @@ impl SimplexNoise {
         const F2: f64 = 0.366_025_403_784_438_6;
         const G2: f64 = 0.211_324_865_405_187_13;
         const GRADIENTS: [[f64; 2]; 12] = [
-            [1.0, 1.0], [-1.0, 1.0], [1.0, -1.0], [-1.0, -1.0],
-            [1.0, 0.0], [-1.0, 0.0], [1.0, 0.0], [-1.0, 0.0],
-            [0.0, 1.0], [0.0, -1.0], [0.0, 1.0], [0.0, -1.0],
+            [1.0, 1.0],
+            [-1.0, 1.0],
+            [1.0, -1.0],
+            [-1.0, -1.0],
+            [1.0, 0.0],
+            [-1.0, 0.0],
+            [1.0, 0.0],
+            [-1.0, 0.0],
+            [0.0, 1.0],
+            [0.0, -1.0],
+            [0.0, 1.0],
+            [0.0, -1.0],
         ];
         let x = x + self.offset_x;
         let y = y + self.offset_y;
@@ -185,9 +194,14 @@ impl SimplexNoise {
         let y2 = y0 - 1.0 + 2.0 * G2;
         let ii = i & 255;
         let jj = j & 255;
-        let g0 = self.permutation[(ii + self.permutation[jj as usize] as i32) as usize] as usize % 12;
-        let g1 = self.permutation[(ii + i1 + self.permutation[(jj + j1) as usize] as i32) as usize] as usize % 12;
-        let g2 = self.permutation[(ii + 1 + self.permutation[(jj + 1) as usize] as i32) as usize] as usize % 12;
+        let g0 =
+            self.permutation[(ii + self.permutation[jj as usize] as i32) as usize] as usize % 12;
+        let g1 = self.permutation[(ii + i1 + self.permutation[(jj + j1) as usize] as i32) as usize]
+            as usize
+            % 12;
+        let g2 = self.permutation[(ii + 1 + self.permutation[(jj + 1) as usize] as i32) as usize]
+            as usize
+            % 12;
         let contribution = |dx: f64, dy: f64, gradient: usize| {
             let t = 0.5 - dx * dx - dy * dy;
             if t < 0.0 {
@@ -197,9 +211,7 @@ impl SimplexNoise {
                 t2 * t2 * (GRADIENTS[gradient][0] * dx + GRADIENTS[gradient][1] * dy)
             }
         };
-        70.0 * (contribution(x0, y0, g0)
-            + contribution(x1, y1, g1)
-            + contribution(x2, y2, g2))
+        70.0 * (contribution(x0, y0, g0) + contribution(x1, y1, g1) + contribution(x2, y2, g2))
     }
 }
 
@@ -276,7 +288,10 @@ mod tests {
         let first = PerlinNoise::new(&mut first_rng);
         let second = PerlinNoise::new(&mut second_rng);
         for point in [[0.0, 0.0, 0.0], [1.25, -7.5, 19.0], [-128.0, 64.0, 0.125]] {
-            assert_eq!(first.sample(point[0], point[1], point[2]), second.sample(point[0], point[1], point[2]));
+            assert_eq!(
+                first.sample(point[0], point[1], point[2]),
+                second.sample(point[0], point[1], point[2])
+            );
             assert!(first.sample(point[0], point[1], point[2]).is_finite());
         }
     }
@@ -295,7 +310,10 @@ mod tests {
         let mut two = JavaRandom::new(99);
         let simplex_one = SimplexNoise::new(&mut one);
         let simplex_two = SimplexNoise::new(&mut two);
-        assert_eq!(simplex_one.sample(-20.0, 30.0), simplex_two.sample(-20.0, 30.0));
+        assert_eq!(
+            simplex_one.sample(-20.0, 30.0),
+            simplex_two.sample(-20.0, 30.0)
+        );
         let mut one = JavaRandom::new(12345);
         let mut two = JavaRandom::new(12345);
         let octave_one = OctaveSimplex::new(&mut one, 4);

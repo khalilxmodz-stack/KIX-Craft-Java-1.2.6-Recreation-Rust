@@ -1,8 +1,8 @@
 //! Alpha 1.2.6 climate noise and biome selection.
 
+use crate::block::BlockId;
 use crate::noise::OctaveSimplex;
 use crate::rng::JavaRandom;
-use crate::block::BlockId;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BiomeKind {
@@ -131,12 +131,11 @@ impl AlphaBiomeSource {
     pub fn climate(&self, world_x: i64, world_z: i64) -> (f64, f64) {
         let x = world_x as f64;
         let z = world_z as f64;
-        let temperature_noise =
-            self.temperature_noise.sample(x, z, 0.025, 0.025, 0.5, 0.5);
-        let rainfall_noise =
-            self.rainfall_noise.sample(x, z, 0.05, 0.05, 0.5, 1.0 / 3.0);
-        let detail_noise =
-            self.detail_noise.sample(x, z, 0.25, 0.25, 0.5, 0.588_235_294_117_647_1);
+        let temperature_noise = self.temperature_noise.sample(x, z, 0.025, 0.025, 0.5, 0.5);
+        let rainfall_noise = self.rainfall_noise.sample(x, z, 0.05, 0.05, 0.5, 1.0 / 3.0);
+        let detail_noise = self
+            .detail_noise
+            .sample(x, z, 0.25, 0.25, 0.5, 0.588_235_294_117_647_1);
         let detail = detail_noise * 1.1 + 0.5;
         let temperature = (temperature_noise * 0.15 + 0.7) * 0.99 + detail * 0.01;
         let rainfall = (rainfall_noise * 0.15 + 0.5) * 0.998 + detail * 0.002;
