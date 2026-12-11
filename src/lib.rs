@@ -35,6 +35,7 @@ pub use world::World;
 pub use worldgen::WorldGenerator;
 
 /// Target game version used for compatibility work.
+/// The legacy game version used for format and simulation compatibility checks.
 pub const GAME_VERSION: &str = "Minecraft Java Alpha v1.2.6";
 
 /// Width and depth of a chunk, measured in blocks.
