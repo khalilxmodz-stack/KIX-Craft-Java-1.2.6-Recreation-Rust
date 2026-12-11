@@ -387,7 +387,7 @@ mod tests {
     fn non_occluding_neighbour_keeps_the_shared_surface_visible() {
         let atlas = block_atlas();
         let mut chunk = Chunk::new(ChunkPos::new(0, 0));
-        let mut textures = BlockTextureMap::new(0);
+        let textures = BlockTextureMap::new(0);
         let water = BlockId::WATER_STILL;
 
         chunk.set_block(
