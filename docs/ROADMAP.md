@@ -78,7 +78,6 @@ chunk files. McRegion and Anvil region-file containers are not the target storag
 - [ ] Verify the correct tile index for each legacy block ID.
 - [x] Add renderer-side frustum culling using each chunk's world-space AABB before issuing draw calls.
 - [ ] Add draw batching and dynamic GPU buffer replacement/deletion.
-- [ ] Add Android ARMv7 and ARM64 Rust shared-library packaging.
 
 ## Milestone 0.7 and later — Gameplay parity
 
