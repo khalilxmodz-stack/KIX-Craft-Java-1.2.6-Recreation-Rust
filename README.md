@@ -3,8 +3,8 @@
 An independent Rust project aiming to recreate the gameplay and legacy world compatibility of
 **Minecraft Java Alpha v1.2.6**, with Android as the primary target.
 
-> **Status:** Milestone 0.1 — core data model. This is not a playable game yet and does not produce
-> an APK at this stage.
+> **Status:** Milestone 0.3 — legacy per-chunk GZip/NBT storage and level.dat support. This is not a
+> playable game yet and does not produce an APK at this stage.
 
 ## Project goals
 
@@ -19,10 +19,14 @@ An independent Rust project aiming to recreate the gameplay and legacy world com
 
 - BlockId: raw 8-bit block IDs, including unknown IDs that must be preserved.
 - Chunk: 16 x 128 x 16 block data (32,768 bytes).
-- Chunk storage order: (x * 16 + z) * 128 + y, matching the inspected legacy client layout.
-- BlockPos and ChunkPos: correct floor-based chunk mapping for negative coordinates.
-- World: loaded-chunk storage with explicit chunk creation; reads do not generate chunks silently.
-- Unit and integration tests for the above contracts.
+- Chunk storage order: (x * 16 + z) * 128 + y.
+- Negative world-coordinate mapping using floor division.
+- NBT reader and writer for tag types 0 through 10, including Java modified UTF-8.
+- GZip-compressed NBT read/write support.
+- Legacy chunk file path generation using signed base-36 coordinates and 6-bit directory buckets.
+- Chunk loading and saving while preserving NBT fields not yet interpreted by the engine.
+- level.dat Data compound loading, saving, and level.dat_old backup rotation.
+- CI checks and tests for host, Android ARMv7, and Android ARM64 Rust compilation.
 
 ## Build locally
 
@@ -41,6 +45,26 @@ cargo clippy --workspace --all-targets -- -D warnings
 - clang-format does not format Rust source files, so it is not a replacement for rustfmt.
 - .editorconfig defines four-space indentation and LF line endings for the project.
 
+## Texture assets and authorship
+
+The project uses the `texture/` directory for artwork created for KIX Craft:
+
+- `texture/block/` — block faces and block atlases.
+- `texture/mob/` — creature and mob textures.
+- `texture/gui/` — menus, buttons, inventory, and HUD.
+- `texture/item/` — item and tool icons.
+- `texture/environment/` — sky, clouds, water, and environmental effects.
+- `texture/particle/` — particles and small effects.
+- `texture/font/` — bitmap font sheets and glyphs.
+- `texture/misc/` — other game artwork.
+
+**Asset provenance statement:** The project author states that all textures they provide in this directory
+are redrawn by them and that no ready-made images are used. Keep this statement with the assets;
+record any future third-party contribution and its license separately. The statement is based on
+the author's declaration and is not an independent audit of each image.
+
+Texture files are not covered by the source-code license unless a separate asset license says so.
+
 ## Android support
 
 CI checks that the Rust library compiles for armv7-linux-androideabi and aarch64-linux-android.
@@ -49,17 +73,19 @@ milestones. Passing these checks does not yet mean that an installable APK exist
 
 See the Android README and the development roadmap in docs.
 
-## Reference archive and licensing boundary
+## Reference archive and compatibility boundary
 
-The user-provided decompilation archive was inspected only as a compatibility reference. Its Java
-source and PNG assets are not copied into this repository. The implementation is written separately;
-see the source reference audit in docs for details.
+The supplied Alpha 1.2.6 decompilation was inspected only as a compatibility reference. Its Java
+source and image files are not copied into this repository. The Rust implementation is independent.
 
-This project does not include Mojang/Minecraft source code, game assets, or third-party audio
-libraries from the reference archive. Any optional external assets or libraries must have a clear
-reuse license before they are added.
+The inspected save implementation uses individual GZip-compressed NBT chunk files, not McRegion
+or Anvil region containers. See `docs/SOURCE_REFERENCE.md` for the verified layout and references.
+
+This repository does not include Mojang/Minecraft source code, game assets, or third-party audio
+libraries from the reference archive. Any optional external dependency or asset must have a clear
+reuse license before it is added.
 
 ## License
 
-The original code written for this repository is licensed under MIT; see LICENSE. This license does
-not apply to Minecraft, Mojang assets, or third-party materials.
+Original source code written for this repository is licensed under MIT; see LICENSE. This does not
+automatically license user-created textures or third-party materials.

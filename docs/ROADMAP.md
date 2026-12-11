@@ -8,17 +8,36 @@
 - [x] Raw block-ID preservation.
 - [x] Negative world-coordinate mapping.
 - [x] Unit tests for the core data contracts.
-- [ ] NBT reader and writer.
-- [ ] Region-file reader and writer, after confirming the exact target format.
 
-## Milestone 0.2 — World compatibility
+## Milestone 0.2 — NBT and compression
 
-- [ ] Chunk height map and lighting arrays.
-- [ ] Legacy world/chunk NBT schema.
-- [ ] Region-file compatibility tests using user-owned test worlds.
+- [x] NBT tag reader for tag IDs 0 through 10.
+- [x] NBT tag writer for tag IDs 0 through 10.
+- [x] Java modified UTF-8 for NBT names and strings.
+- [x] Depth and collection-size checks.
+- [x] GZip-compressed NBT streams.
+
+## Milestone 0.3 — Alpha save format
+
+- [x] Legacy individual chunk file paths and base-36 coordinate names.
+- [x] Load/save chunk block arrays.
+- [x] Preserve unknown chunk NBT fields during a load/save cycle.
+- [x] level.dat Data compound load/save.
+- [x] level.dat_old backup rotation.
+- [ ] Validate against a real user-owned Alpha 1.2.6 save folder.
+- [ ] Load and preserve player NBT and entity/tile-entity records through typed APIs.
+
+**Format correction:** Alpha 1.2.6 in the supplied reference uses individual GZip-compressed NBT chunk
+files. McRegion and Anvil region-file containers are not the target storage format.
+
+## Milestone 0.4 — World simulation
+
+- [ ] Chunk height-map and lighting behavior.
 - [ ] Deterministic seed and terrain-generation tests.
+- [ ] World spawn and time simulation.
+- [ ] Save/load regression tests using user-owned Alpha 1.2.6 worlds.
 
-## Milestone 0.3 — Android rendering prototype
+## Milestone 0.5 — Android rendering prototype
 
 - [ ] Android NativeActivity integration with Rust.
 - [ ] OpenGL ES renderer.
@@ -26,13 +45,13 @@
 - [ ] Touch controls and a simple in-game debug overlay.
 - [ ] ARMv7 and ARM64 APK builds.
 
-## Milestone 0.4 and later — Gameplay parity
+## Milestone 0.6 and later — Gameplay parity
 
 - [ ] Block behavior and interactions.
 - [ ] Inventory and crafting.
 - [ ] Player movement, collision, and camera behavior.
 - [ ] Legacy entity and mob behavior.
-- [ ] Sound, UI, world saving, and compatibility regression suite.
+- [ ] Sound, UI, and compatibility regression suite.
 
-The current repository state is the core data foundation only. It is not yet a playable game and does
-not yet produce an APK.
+The current repository state is a data and save-format foundation only. It is not yet a playable game
+and does not yet produce an APK.
