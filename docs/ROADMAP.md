@@ -49,7 +49,9 @@ files. McRegion and Anvil region-file containers are not the target storage form
 - [x] Build chunk-local cube geometry from block data.
 - [x] Remove faces shared by adjacent non-air blocks.
 - [ ] Verify legacy tile indices for every supported block ID.
-- [ ] Add texture mapping by block ID and face (top/side/bottom).
+- [x] Add texture mapping by block ID and each of the six faces.
+- [x] Add transparent-material occlusion rules for water, lava, and glass.
+- [ ] Add render shapes for non-cube blocks such as plants, torches, and fluids.
 
 ## Milestone 0.6 — Android rendering prototype
 
