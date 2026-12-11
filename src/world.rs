@@ -72,8 +72,8 @@ impl World {
     /// This only filters already-loaded chunks; it never creates or loads world data.
     pub fn visible_chunk_positions(&self, frustum: &Frustum) -> Vec<ChunkPos> {
         self.chunks
-            .iter()
-            .filter_map(|(position, _)| {
+            .keys()
+            .filter_map(|position| {
                 frustum
                     .intersects_aabb(Aabb::for_chunk(*position))
                     .then_some(*position)
