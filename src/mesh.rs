@@ -265,7 +265,7 @@ fn is_face_visible(
         || (neighbour_block != block && !texture_map.occludes_faces(neighbour_block))
 }
 
-fn append_face(mesh: &mut ChunkMesh, x: i32, y: i32, z: i32, face: Face, region: TextureRegion) {
+fn append_face(mesh: &mut ChunkMesh, x: i32, y: i32, z: i32, face: BlockFace, region: TextureRegion) {
     let corners = face.corners(x, y, z);
     let uv = [
         [region.u_min, region.v_min],
