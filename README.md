@@ -22,7 +22,7 @@ The Rust generator currently has:
 - Seeded multi-scale value-noise terrain with a 128-block vertical limit.
 - Sea level at Y=64, water-filled low terrain, and variable bedrock depth.
 - First-pass tunnel caves.
-- Ore-vein generation for gravel, dirt, coal, iron, gold, redstone, and diamond using Alpha-style attempt counts, sizes and vertical ranges.
+- Deposit attempt counts and vertical ranges aligned to the Alpha population table: dirt 20×32, gravel 10×32, coal 20×16, iron 20×8 below Y=64, gold 2×8 below Y=32, redstone 8×7 below Y=16, and diamond 1×7 below Y=16. The current feature RNG streams and cross-chunk placement are still not bit-for-bit Alpha.
 - Water lakes and rare lava pools.
 - Simple deterministic trees.
 
@@ -35,17 +35,17 @@ The Android controls now drive Rust player simulation at a fixed 20 Hz tick:
 - Hold Jump to jump.
 - Drag the world view to look around; pinch to adjust camera distance.
 - The player body is 0.6 × 1.8 blocks, with eye offset 1.62.
-- Gravity, acceleration, ground/air drag, jump impulse and fluid movement are implemented.
-- Collision resolution clips motion against solid block AABBs on Y, X, then Z; a 0.5-block step attempt is included.
-- Player position, velocity, rotation and grounded state are saved in the legacy Player compound.
+- Gravity, jump impulse, air/ground drag and fluid movement are implemented. Ground acceleration now uses the support block's Alpha slipperiness (`0.6` normally, `0.98` for ice), with the legacy `0.16277136 / friction³` acceleration factor.
+- Collision resolution clips motion against solid block AABBs on Y, X, then Z; a 0.5-block step attempt is included. Water drag is `0.8`, lava drag is `0.5`, and both apply the legacy `0.02` downward acceleration.
+- Landing calculates first-pass fall damage as `ceil(fallDistance - 3)` and subtracts it from player health. Position, velocity, rotation, fall distance, health and grounded state are saved in the legacy Player compound.
 
-Swimming controls, ladders, knockback, fall damage, entity collision, block breaking/placing, and full tick-by-tick comparison against the original client remain future work.
+Remaining player work includes water-swim controls, ladders, knockback, partial block hitboxes, entity collision, health HUD/death/respawn, block breaking/placing, and full tick-by-tick comparison against the original client.
 
 ## Texture atlas
 
 The block atlas is a 256 × 256 PNG split into 16 × 16 pixel cells. The renderer currently maps supported blocks using texture indices checked against the Alpha 1.2.6 block definitions: common terrain blocks, ores, logs/leaves, selected building blocks, snow/ice, water and lava.
 
-This mapping is not yet exhaustive. Dedicated shapes and correct face mapping for plants, rails, doors, stairs, signs, pistons and tile entities are pending. The source indices were checked against the reference; the redrawn atlas still needs a per-cell visual audit.
+This mapping is not yet exhaustive. Dedicated shapes and correct face mapping for plants, rails, doors, stairs, signs, pistons and tile entities are pending. Source-verified corrections now include TNT top/bottom/side cells (9/10/8), bookshelf top/bottom/sides (4/4/35), redstone ore (51), mob spawner (65), and furnace base faces. Single slabs are intentionally not rendered as full cubes. The redrawn atlas still needs a per-cell visual audit; furnace front orientation and several metadata-dependent faces remain pending.
 
 ## Android renderer
 
@@ -82,7 +82,7 @@ GitHub Actions cross-compiles the Rust library, builds the Android debug APK and
 ## Known gaps
 
 - Exact Alpha noise/biome generation and original feature RNG call sequence.
-- Full block and sky-light propagation, including light attenuation.
+- Block-light source levels are now written to the legacy `BlockLight` nibble array for lava, torch, fire, lit furnace, glowing redstone ore, redstone torch, glowstone, portal and jack-o-lantern. Spatial light propagation and attenuation are still missing.
 - Full block registry rendering, non-cube models, animated fluids and particles.
 - Player environment details: water/lava immersion behaviour, ladder climbing, fall damage, item/entity interactions.
 - Complete survival rules, inventory/crafting, mobs, UI and sound.

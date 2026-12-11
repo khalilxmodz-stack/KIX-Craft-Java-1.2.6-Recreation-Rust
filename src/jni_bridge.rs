@@ -219,19 +219,49 @@ fn render_assets() -> Result<&'static RenderAssets, String> {
         map.set(BlockId::SPONGE, 48);
         map.set(BlockId::GLASS, 49);
         map.set(BlockId::WOOL, 64);
+        map.set(BlockId::MOB_SPAWNER, 65);
+        map.set(BlockId::REDSTONE_ORE, 51);
+        map.set(BlockId::GLOWING_REDSTONE_ORE, 51);
         map.set(BlockId::GOLD_BLOCK, 39);
         map.set(BlockId::IRON_BLOCK, 38);
         map.set(BlockId::BRICKS, 7);
-        map.set(BlockId::TNT, 8);
+        map.set(BlockId::BOOKSHELF, 35);
+        map.set_face(BlockId::TNT, BlockFace::Top, 9);
+        map.set_face(BlockId::TNT, BlockFace::Bottom, 10);
+        for face in [
+            BlockFace::East,
+            BlockFace::West,
+            BlockFace::South,
+            BlockFace::North,
+        ] {
+            map.set_face(BlockId::TNT, face, 8);
+        }
+        map.set_face(BlockId::BOOKSHELF, BlockFace::Top, 4);
+        map.set_face(BlockId::BOOKSHELF, BlockFace::Bottom, 4);
+        for face in [
+            BlockFace::East,
+            BlockFace::West,
+            BlockFace::South,
+            BlockFace::North,
+        ] {
+            map.set_face(BlockId::BOOKSHELF, face, 35);
+        }
         map.set(BlockId::MOSS_STONE, 36);
         map.set(BlockId::OBSIDIAN, 37);
         map.set(BlockId::DIAMOND_ORE, 50);
         map.set(BlockId::DIAMOND_BLOCK, 40);
+        map.set(BlockId::FURNACE, 45);
+        map.set(BlockId::LIT_FURNACE, 45);
+        for block in [BlockId::FURNACE, BlockId::LIT_FURNACE] {
+            map.set_face(block, BlockFace::Top, 1);
+            map.set_face(block, BlockFace::Bottom, 1);
+        }
         map.set(BlockId::ICE, 67);
         map.set(BlockId::SNOW_BLOCK, 66);
         map.set(BlockId::CLAY, 72);
         map.set(BlockId::JUKEBOX, 74);
         map.set(BlockId::PUMPKIN, 102);
+        map.set(BlockId::JACK_O_LANTERN, 102);
         map.set(BlockId::NETHERRACK, 103);
         map.set(BlockId::SOUL_SAND, 104);
         map.set(BlockId::GLOWSTONE, 105);
@@ -258,7 +288,7 @@ fn render_assets() -> Result<&'static RenderAssets, String> {
             map.set_face(BlockId::LOG, face, 20);
         }
 
-        for block in [BlockId::SLAB, BlockId::DOUBLE_SLAB] {
+        for block in [BlockId::DOUBLE_SLAB] {
             map.set_face(block, BlockFace::Top, 6);
             map.set_face(block, BlockFace::Bottom, 6);
             for face in [
@@ -340,6 +370,9 @@ fn parse_player(tags: &BTreeMap<String, Tag>) -> Option<PlayerPhysics> {
             player.pitch = rotation[1] as f32;
         }
     }
+    if let Some(Tag::Short(health)) = tags.get("Health") {
+        player.health = f32::from(*health).clamp(0.0, 20.0);
+    }
     if let Some(Tag::Byte(on_ground)) = tags.get("OnGround") {
         player.on_ground = *on_ground != 0;
     }
@@ -401,6 +434,7 @@ fn player_tags(
         },
     );
     tags.insert("FallDistance".to_owned(), Tag::Float(player.fall_distance));
+    tags.insert("Health".to_owned(), Tag::Short(player.health.round().clamp(0.0, 20.0) as i16));
     tags.insert("Fire".to_owned(), Tag::Short(0));
     tags.insert("Air".to_owned(), Tag::Short(300));
     tags.insert(
@@ -413,6 +447,7 @@ fn player_tags(
 fn update_chunk_metadata(stored: &mut StoredChunk, world_time: i64) {
     let mut height_map = vec![0_u8; HEIGHT_MAP_LENGTH];
     let mut sky_light = NibbleArray::new_zeroed();
+    let mut block_light = NibbleArray::new_zeroed();
 
     for x in 0..CHUNK_SIZE {
         for z in 0..CHUNK_SIZE {
@@ -422,6 +457,7 @@ fn update_chunk_metadata(stored: &mut StoredChunk, world_time: i64) {
                 let local = LocalBlockPos::new(x as u8, y as u8, z as u8)
                     .expect("chunk light coordinates are valid");
                 let block = stored.chunk.get_block(local);
+                block_light.set(local, block.light_emission());
                 if column_height == 0 && block.blocks_sky_light() {
                     column_height = (y + 1).min(255) as u8;
                 }
@@ -439,6 +475,7 @@ fn update_chunk_metadata(stored: &mut StoredChunk, world_time: i64) {
         .level_data
         .insert("HeightMap".to_owned(), Tag::ByteArray(height_map));
     stored.write_nibble_array("SkyLight", sky_light);
+    stored.write_nibble_array("BlockLight", block_light);
     stored
         .level_data
         .insert("TerrainPopulated".to_owned(), Tag::Byte(1));
@@ -679,6 +716,34 @@ mod player_tag_tests {
     use std::collections::BTreeMap;
 
     #[test]
+    fn texture_cells_match_alpha_block_face_definitions() {
+        let assets = super::render_assets().expect("embedded render assets load");
+        let map = &assets.texture_map;
+        assert_eq!(map.tile_for(crate::block::BlockId::STONE, crate::mesh::BlockFace::Top), 1);
+        assert_eq!(map.tile_for(crate::block::BlockId::BOOKSHELF, crate::mesh::BlockFace::Top), 4);
+        assert_eq!(map.tile_for(crate::block::BlockId::BOOKSHELF, crate::mesh::BlockFace::North), 35);
+        assert_eq!(map.tile_for(crate::block::BlockId::TNT, crate::mesh::BlockFace::Top), 9);
+        assert_eq!(map.tile_for(crate::block::BlockId::TNT, crate::mesh::BlockFace::Bottom), 10);
+        assert_eq!(map.tile_for(crate::block::BlockId::TNT, crate::mesh::BlockFace::East), 8);
+        assert_eq!(map.tile_for(crate::block::BlockId::REDSTONE_ORE, crate::mesh::BlockFace::Top), 51);
+        assert_eq!(map.tile_for(crate::block::BlockId::MOB_SPAWNER, crate::mesh::BlockFace::Top), 65);
+        assert!(!map.has_mapping(crate::block::BlockId::SLAB));
+    }
+
+    #[test]
+    fn saved_chunk_light_array_contains_alpha_emission_sources() {
+        let mut stored = StoredChunk::new(ChunkPos::new(0, 0));
+        let torch = LocalBlockPos::new(1, 20, 1).expect("valid torch coordinate");
+        let glowstone = LocalBlockPos::new(2, 20, 1).expect("valid glowstone coordinate");
+        stored.set_block(torch, BlockId::TORCH);
+        stored.set_block(glowstone, BlockId::GLOWSTONE);
+        super::update_chunk_metadata(&mut stored, 0);
+        let saved = stored.read_nibble_array("BlockLight").expect("light data is valid").expect("BlockLight exists");
+        assert_eq!(saved.get(torch), 14);
+        assert_eq!(saved.get(glowstone), 15);
+    }
+
+    #[test]
     fn updating_player_position_preserves_unimplemented_legacy_fields() {
         let mut previous = BTreeMap::new();
         previous.insert("Inventory".to_owned(), Tag::ByteArray(vec![1, 2, 3]));
@@ -690,5 +755,6 @@ mod player_tag_tests {
         assert_eq!(updated.get("Health"), previous.get("Health"));
         assert!(updated.contains_key("Pos"));
         assert!(updated.contains_key("Motion"));
+        assert_eq!(updated.get("Health"), Some(&Tag::Short(20)));
     }
 }

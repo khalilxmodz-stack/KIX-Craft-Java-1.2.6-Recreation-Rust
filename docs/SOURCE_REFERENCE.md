@@ -31,6 +31,19 @@ archive.
 - Chunk and level NBT fields not yet interpreted by the Rust model are retained where possible,
   so future work can preserve data while adding typed behavior.
 
+
+## Block registry, movement, and lighting observations
+
+- `net/minecraft/client/Block.java` registers IDs 1–20, 35, and 37–91. The entries at IDs 21–34 and 36 are explicitly `null` in this Alpha build; names assigned to those slots by later Minecraft versions must not be treated as Alpha 1.2.6 blocks.
+- The base block slipperiness field defaults to 0.6. `net/minecraft/client/ih.java` sets ice (ID 79) to 0.98. Ground movement uses `block.bt * 0.91` and scales acceleration by `0.16277136 / friction³`. Air acceleration is 0.02.
+- `net/minecraft/client/Mob.java` applies horizontal/vertical drag of 0.8 in water and 0.5 in lava, with downward acceleration 0.02 in both. Land gravity is 0.08 followed by vertical drag 0.98. Landing damage is `ceil(fallDistance - 3)`.
+- Block light emission is registered on a 0–15 scale: lava/fire/glowstone/jack-o-lantern 15, torch 14, lit furnace 13, glowing redstone ore 9, lit redstone torch 7, and portal 11. The Rust save path now records these source levels in `Level.BlockLight`; flood propagation/attenuation is not yet implemented.
+- Texture indices checked against the Alpha block definitions include TNT (top 9, bottom 10, sides 8), bookshelf (top/bottom 4, sides 35), redstone ore 51, mob spawner 65, and furnace base faces. Orientation-dependent furnace faces still require block metadata in the mesher.
+
+## Population feature counts
+
+The Overworld populator in `net/minecraft/client/px.java` shows 20 dirt deposits (size 32), 10 gravel deposits (size 32), 20 coal veins (size 16), 20 iron veins (size 8, Y below 64), 2 gold veins (size 8, Y below 32), 8 redstone veins (size 7, Y below 16), and 1 diamond vein (size 7, Y below 16). The Rust attempt counts and vertical bounds now follow these values, but independent per-feature random streams and local-chunk clipping still differ from the original shared population RNG and world-coordinate feature placement. The populator also places dungeons and clay deposits, which remain unimplemented.
+
 ## What is intentionally not copied
 
 The Java files and PNG assets from the archive are not copied into this public Rust repository.

@@ -24,21 +24,22 @@ impl BlockId {
     pub const LEAVES: Self = Self(18);
     pub const SPONGE: Self = Self(19);
     pub const GLASS: Self = Self(20);
-    pub const LAPIS_ORE: Self = Self(21);
-    pub const LAPIS_BLOCK: Self = Self(22);
-    pub const DISPENSER: Self = Self(23);
-    pub const SANDSTONE: Self = Self(24);
-    pub const NOTE_BLOCK: Self = Self(25);
-    pub const BED: Self = Self(26);
-    pub const POWERED_RAIL: Self = Self(27);
-    pub const DETECTOR_RAIL: Self = Self(28);
-    pub const STICKY_PISTON: Self = Self(29);
-    pub const COBWEB: Self = Self(30);
-    pub const TALL_GRASS: Self = Self(31);
-    pub const DEAD_BUSH: Self = Self(32);
-    pub const PISTON: Self = Self(33);
-    pub const PISTON_HEAD: Self = Self(34);
+    pub const UNUSED_21: Self = Self(21);
+    pub const UNUSED_22: Self = Self(22);
+    pub const UNUSED_23: Self = Self(23);
+    pub const UNUSED_24: Self = Self(24);
+    pub const UNUSED_25: Self = Self(25);
+    pub const UNUSED_26: Self = Self(26);
+    pub const UNUSED_27: Self = Self(27);
+    pub const UNUSED_28: Self = Self(28);
+    pub const UNUSED_29: Self = Self(29);
+    pub const UNUSED_30: Self = Self(30);
+    pub const UNUSED_31: Self = Self(31);
+    pub const UNUSED_32: Self = Self(32);
+    pub const UNUSED_33: Self = Self(33);
+    pub const UNUSED_34: Self = Self(34);
     pub const WOOL: Self = Self(35);
+    pub const UNUSED_36: Self = Self(36);
     pub const DANDELION: Self = Self(37);
     pub const ROSE: Self = Self(38);
     pub const BROWN_MUSHROOM: Self = Self(39);
@@ -118,6 +119,36 @@ impl BlockId {
     pub const fn is_fluid(self) -> bool {
         self.is_water() || self.is_lava()
     }
+
+    /// Legacy block slipperiness (Block.bt in Alpha 1.2.6).
+    #[must_use]
+    pub const fn friction(self) -> f64 {
+        match self.0 {
+            79 => 0.98,
+            _ => 0.6,
+        }
+    }
+
+    /// Light emitted by the registered Alpha block, on the 0..=15 light scale.
+    #[must_use]
+    pub const fn light_emission(self) -> u8 {
+        match self.0 {
+            10 | 11 | 51 | 89 | 91 => 15,
+            50 => 14,
+            62 => 13,
+            74 => 9,
+            76 => 7,
+            90 => 11,
+            _ => 0,
+        }
+    }
+
+    /// Whether this numeric ID has a block definition in the Alpha 1.2.6 registry.
+    /// ID zero is air, not a registered Block instance.
+    #[must_use]
+    pub const fn has_alpha_block_definition(self) -> bool {
+        matches!(self.0, 1..=20 | 35 | 37..=91)
+    }
     #[must_use]
     pub const fn is_solid_for_player(self) -> bool {
         !matches!(
@@ -127,9 +158,6 @@ impl BlockId {
                 | 9
                 | 10
                 | 11
-                | 30
-                | 31
-                | 32
                 | 37
                 | 38
                 | 39
@@ -214,4 +242,26 @@ mod tests {
         assert!(!BlockId::WATER_STILL.is_solid_for_player());
         assert!(BlockId::GLASS.is_solid_for_player());
     }
+    #[test]
+    fn alpha_registry_keeps_post_beta_slots_unregistered() {
+        for id in 21..=34 {
+            assert!(!BlockId::new(id).has_alpha_block_definition());
+        }
+        assert!(!BlockId::new(36).has_alpha_block_definition());
+        assert!(BlockId::WOOL.has_alpha_block_definition());
+        assert!(BlockId::STONE.has_alpha_block_definition());
+    }
+
+    #[test]
+    fn legacy_friction_and_emission_match_block_definitions() {
+        assert_eq!(BlockId::ICE.friction(), 0.98);
+        assert_eq!(BlockId::STONE.friction(), 0.6);
+        assert_eq!(BlockId::TORCH.light_emission(), 14);
+        assert_eq!(BlockId::LAVA_STILL.light_emission(), 15);
+        assert_eq!(BlockId::LIT_FURNACE.light_emission(), 13);
+        assert_eq!(BlockId::GLOWING_REDSTONE_ORE.light_emission(), 9);
+        assert_eq!(BlockId::PORTAL.light_emission(), 11);
+        assert_eq!(BlockId::JACK_O_LANTERN.light_emission(), 15);
+    }
+
 }

@@ -198,8 +198,8 @@ impl WorldGenerator {
 
     fn generate_ores(self, chunk: &mut Chunk, position: ChunkPos) {
         let ores = [
-            (BlockId::GRAVEL, 20_u32, 32_u32, 128_u32, 0x4752_4156_i64),
-            (BlockId::DIRT, 10, 32, 128, 0x4449_5254),
+            (BlockId::DIRT, 20_u32, 32_u32, 128_u32, 0x4449_5254_i64),
+            (BlockId::GRAVEL, 10, 32, 128, 0x4752_4156),
             (BlockId::COAL_ORE, 20, 16, 128, 0x434F_414C),
             (BlockId::IRON_ORE, 20, 8, 64, 0x4952_4F4E),
             (BlockId::GOLD_ORE, 2, 8, 32, 0x474F_4C44),

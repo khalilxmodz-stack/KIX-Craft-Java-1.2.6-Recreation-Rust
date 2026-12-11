@@ -1,6 +1,7 @@
 //! Player movement and axis-separated block collision for KIX Craft.
 //! Dimensions and eye offset match the values found in the Alpha 1.2.6 reference.
 
+use crate::block::BlockId;
 use crate::coordinates::{BlockPos, ChunkPos};
 use crate::world::World;
 
@@ -16,7 +17,10 @@ const GRAVITY: f64 = 0.08;
 const AIR_DRAG: f64 = 0.91;
 const GROUND_DRAG: f64 = 0.546;
 const VERTICAL_DRAG: f64 = 0.98;
-const FLUID_DRAG: f64 = 0.8;
+const WATER_DRAG: f64 = 0.8;
+const LAVA_DRAG: f64 = 0.5;
+const GROUND_FRICTION_FACTOR: f64 = 0.91;
+const GROUND_ACCELERATION_FACTOR: f64 = 0.16277136;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PlayerStep {
@@ -26,6 +30,7 @@ pub struct PlayerStep {
     pub on_ground: bool,
     pub in_water: bool,
     pub in_lava: bool,
+    pub fall_damage: u8,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -41,6 +46,7 @@ pub struct PlayerPhysics {
     pub pitch: f32,
     pub on_ground: bool,
     pub fall_distance: f32,
+    pub health: f32,
 }
 
 impl PlayerPhysics {
@@ -57,6 +63,7 @@ impl PlayerPhysics {
             pitch: 0.0,
             on_ground: false,
             fall_distance: 0.0,
+            health: 20.0,
         }
     }
 
@@ -99,11 +106,14 @@ impl PlayerPhysics {
         let in_water = self.intersects_fluid(world, true);
         let in_lava = self.intersects_fluid(world, false);
         let was_grounded = self.on_ground;
+        let initial_ground_drag = self.ground_drag(world);
+        let ground_acceleration = GROUND_ACCELERATION
+            * (GROUND_ACCELERATION_FACTOR / initial_ground_drag.powi(3));
         self.move_flying(
             strafe as f64,
             forward as f64,
             if was_grounded {
-                GROUND_ACCELERATION
+                ground_acceleration
             } else {
                 AIR_ACCELERATION
             },
@@ -150,20 +160,27 @@ impl PlayerPhysics {
             self.velocity_z = 0.0;
         }
         self.on_ground = collision.on_ground;
-
+        let downward_distance = (-collision.dy).max(0.0) as f32;
+        let mut fall_damage = 0_u8;
         if self.on_ground {
+            self.fall_distance += downward_distance;
+            fall_damage = (self.fall_distance - 3.0)
+                .ceil()
+                .clamp(0.0, f32::from(u8::MAX)) as u8;
+            self.health = (self.health - f32::from(fall_damage)).max(0.0);
             self.fall_distance = 0.0;
-            self.velocity_x *= GROUND_DRAG;
-            self.velocity_z *= GROUND_DRAG;
+            let ground_drag = self.ground_drag(world);
+            self.velocity_x *= ground_drag;
+            self.velocity_z *= ground_drag;
         } else {
-            if self.velocity_y < 0.0 {
-                self.fall_distance += (-self.velocity_y) as f32;
-            }
+            self.fall_distance += downward_distance;
             self.velocity_x *= AIR_DRAG;
             self.velocity_z *= AIR_DRAG;
         }
-        self.velocity_y *= if in_water || in_lava {
-            FLUID_DRAG
+        self.velocity_y *= if in_water {
+            WATER_DRAG
+        } else if in_lava {
+            LAVA_DRAG
         } else {
             VERTICAL_DRAG
         };
@@ -175,7 +192,20 @@ impl PlayerPhysics {
             on_ground: self.on_ground,
             in_water,
             in_lava,
+            fall_damage,
         }
+    }
+
+    fn ground_drag(&self, world: &World) -> f64 {
+        let support = BlockPos::new(
+            floor_i32(self.x),
+            floor_i32(self.y - 1.0e-4),
+            floor_i32(self.z),
+        );
+        world
+            .get_block(support)
+            .map(|block| block.friction() * GROUND_FRICTION_FACTOR)
+            .unwrap_or(GROUND_DRAG)
     }
 
     fn move_flying(&mut self, strafe: f64, forward: f64, acceleration: f64) {
@@ -403,4 +433,55 @@ mod tests {
         player.tick(&world, 0.0, 0.0, true, 0.0, 0.0);
         assert!(player.velocity_y < first);
     }
+    #[test]
+    fn fall_damage_starts_after_three_blocks_and_reduces_player_health() {
+        let world = floor_world();
+        let mut player = PlayerPhysics::new(4.5, 9.0, 4.5);
+        let mut damage = 0;
+        for _ in 0..240 {
+            let step = player.tick(&world, 0.0, 0.0, false, 0.0, 0.0);
+            if step.fall_damage > 0 {
+                damage = step.fall_damage;
+                break;
+            }
+        }
+        assert_eq!(damage, 5);
+        assert_eq!(player.health, 15.0);
+        assert!(player.on_ground);
+        assert_eq!(player.fall_distance, 0.0);
+    }
+
+    #[test]
+    fn ice_uses_its_higher_legacy_slipperiness() {
+        fn speed_on(block: BlockId) -> f64 {
+            let mut world = floor_world();
+            let mut chunk = world.remove_chunk(ChunkPos::new(0, 0)).unwrap();
+            chunk.set_block(
+                LocalBlockPos::new(4, 0, 4).unwrap(),
+                block,
+            );
+            world.insert_chunk(chunk);
+            let mut player = PlayerPhysics::new(4.5, 1.0, 4.5);
+            player.on_ground = true;
+            player.tick(&world, 0.0, 1.0, false, 0.0, 0.0);
+            player.velocity_x.abs()
+        }
+        assert!(speed_on(BlockId::ICE) > speed_on(BlockId::STONE));
+    }
+
+    #[test]
+    fn lava_and_water_apply_different_horizontal_drag() {
+        fn velocity_in(fluid: BlockId) -> f64 {
+            let mut world = floor_world();
+            let mut chunk = world.remove_chunk(ChunkPos::new(0, 0)).unwrap();
+            chunk.set_block(LocalBlockPos::new(4, 1, 4).unwrap(), fluid);
+            world.insert_chunk(chunk);
+            let mut player = PlayerPhysics::new(4.5, 1.0, 4.5);
+            player.velocity_x = 0.5;
+            player.tick(&world, 0.0, 0.0, false, 0.0, 0.0);
+            player.velocity_x.abs()
+        }
+        assert!(velocity_in(BlockId::WATER_STILL) > velocity_in(BlockId::LAVA_STILL));
+    }
+
 }
