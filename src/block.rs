@@ -147,8 +147,7 @@ impl BlockId {
     #[must_use]
     pub const fn light_opacity(self) -> u8 {
         match self.0 {
-            0 | 6 | 10 | 11 | 20 | 37..=40 | 50..=51 | 55 | 59 | 63..=69
-            | 75..=78 | 83 | 90 => 0,
+            0 | 6 | 10 | 11 | 20 | 37..=40 | 50..=51 | 55 | 59 | 63..=69 | 75..=78 | 83 | 90 => 0,
             8 | 9 | 79 => 3,
             18 => 1,
             _ => 15,
@@ -160,8 +159,20 @@ impl BlockId {
     pub fn collision_boxes(self, metadata: u8) -> Vec<BlockAabb> {
         let full = BlockAabb::FULL;
         match self.0 {
-            0 | 6 | 8..=11 | 30..=34 | 37..=40 | 50..=51 | 55 | 59
-            | 63 | 65..=66 | 68..=69 | 75..=77 | 83 | 90 => Vec::new(),
+            0
+            | 6
+            | 8..=11
+            | 30..=34
+            | 37..=40
+            | 50..=51
+            | 55
+            | 59
+            | 63
+            | 65..=66
+            | 68..=69
+            | 75..=77
+            | 83
+            | 90 => Vec::new(),
             44 => {
                 let (min_y, max_y) = if metadata & 8 != 0 {
                     (0.5, 1.0)
@@ -191,7 +202,10 @@ impl BlockId {
             60 => vec![BlockAabb::new([0.0, 0.0, 0.0], [1.0, 15.0 / 16.0, 1.0])],
             70 | 72 => {
                 let height = if metadata & 8 != 0 { 0.03125 } else { 0.0625 };
-                vec![BlockAabb::new([0.0625, 0.0, 0.0625], [0.9375, height, 0.9375])]
+                vec![BlockAabb::new(
+                    [0.0625, 0.0, 0.0625],
+                    [0.9375, height, 0.9375],
+                )]
             }
             78 => {
                 let height = f64::from((metadata & 7) + 1) / 8.0;
@@ -202,10 +216,7 @@ impl BlockId {
                 [15.0 / 16.0, 1.0, 15.0 / 16.0],
             )],
             85 => vec![BlockAabb::new([0.375, 0.0, 0.375], [0.625, 1.5, 0.625])],
-            88 => vec![BlockAabb::new(
-                [0.0, 0.0, 0.0],
-                [1.0, 14.0 / 16.0, 1.0],
-            )],
+            88 => vec![BlockAabb::new([0.0, 0.0, 0.0], [1.0, 14.0 / 16.0, 1.0])],
             64 | 71 => {
                 let direction = if metadata & 4 == 0 {
                     metadata.wrapping_sub(1) & 3

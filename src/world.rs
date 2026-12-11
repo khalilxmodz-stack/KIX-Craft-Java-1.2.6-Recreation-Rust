@@ -78,7 +78,6 @@ impl World {
         Some(previous)
     }
 
-
     /// Changes a block only when its chunk is already loaded.
     pub fn set_block(&mut self, position: BlockPos, block: BlockId) -> Option<BlockId> {
         let local = position.local_pos()?;

@@ -73,12 +73,8 @@ pub fn propagate_lighting(world: &World) -> LightingMap {
             for z in 0..CHUNK_SIZE {
                 let mut sky = 15_u8;
                 for y in (0..WORLD_HEIGHT).rev() {
-                    let local = crate::coordinates::LocalBlockPos::new(
-                        x as u8,
-                        y as u8,
-                        z as u8,
-                    )
-                    .expect("sky column coordinates are valid");
+                    let local = crate::coordinates::LocalBlockPos::new(x as u8, y as u8, z as u8)
+                        .expect("sky column coordinates are valid");
                     let block = chunk.get_block(local);
                     let opacity = block.light_opacity();
                     sky = if opacity >= sky { 0 } else { sky - opacity };
@@ -168,11 +164,7 @@ pub fn propagate_lighting(world: &World) -> LightingMap {
     result
 }
 
-fn read_light(
-    lighting: &LightingMap,
-    position: BlockPos,
-    channel: LightChannel,
-) -> Option<u8> {
+fn read_light(lighting: &LightingMap, position: BlockPos, channel: LightChannel) -> Option<u8> {
     let local = position.local_pos()?;
     let chunk = lighting.get(&position.chunk_pos())?;
     Some(match channel {
@@ -205,18 +197,9 @@ mod tests {
     fn opaque_blocks_stop_light_and_water_attenuates_it() {
         let mut world = World::new();
         let mut chunk = Chunk::new(ChunkPos::new(0, 0));
-        chunk.set_block(
-            LocalBlockPos::new(8, 32, 8).unwrap(),
-            BlockId::WATER_STILL,
-        );
-        chunk.set_block(
-            LocalBlockPos::new(8, 33, 8).unwrap(),
-            BlockId::STONE,
-        );
-        chunk.set_block(
-            LocalBlockPos::new(7, 32, 8).unwrap(),
-            BlockId::TORCH,
-        );
+        chunk.set_block(LocalBlockPos::new(8, 32, 8).unwrap(), BlockId::WATER_STILL);
+        chunk.set_block(LocalBlockPos::new(8, 33, 8).unwrap(), BlockId::STONE);
+        chunk.set_block(LocalBlockPos::new(7, 32, 8).unwrap(), BlockId::TORCH);
         world.insert_chunk(chunk);
 
         let lights = propagate_lighting(&world);

@@ -109,7 +109,6 @@ impl Chunk {
         self.metadata.as_bytes()
     }
 
-
     /// Changes one block and returns true when the stored value changed.
     pub fn set_block(&mut self, local: LocalBlockPos, block: BlockId) -> bool {
         let index = Self::index(local);
@@ -179,7 +178,8 @@ mod tests {
 
         assert_eq!(error.expected, CHUNK_VOLUME);
         assert_eq!(error.actual, 12);
-    }    #[test]
+    }
+    #[test]
     fn block_metadata_round_trips_in_legacy_nibble_order() {
         let mut chunk = Chunk::new(ChunkPos::new(-1, 2));
         let lower = LocalBlockPos::new(4, 70, 9).unwrap();
@@ -193,6 +193,4 @@ mod tests {
         assert_eq!(loaded.get_metadata(upper), 3);
         assert_eq!(loaded.metadata_bytes(), raw);
     }
-
-
 }

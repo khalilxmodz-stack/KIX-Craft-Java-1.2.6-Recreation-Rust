@@ -256,11 +256,7 @@ impl LegacyWorldStore {
         let mut chunk = Chunk::from_raw(position, blocks)?;
         match level_data.get("Data") {
             Some(Tag::ByteArray(metadata)) => chunk.set_metadata_from_raw(metadata)?,
-            Some(_) => {
-                return Err(StorageError::InvalidTag(
-                    "Level.Data must be a byte array",
-                ))
-            }
+            Some(_) => return Err(StorageError::InvalidTag("Level.Data must be a byte array")),
             None => {}
         }
 

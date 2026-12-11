@@ -350,12 +350,10 @@ fn clip_axis(world: &World, bounds: [f64; 6], mut amount: f64, axis: Axis) -> f6
                         f64::from(y) + shape.max[1],
                         f64::from(z) + shape.max[2],
                     ];
-                    let other_axes_overlap = (0..3)
-                        .filter(|&other| other != index)
-                        .all(|other| {
-                            bounds[other + 3] > shape_min[other] + 1.0e-9
-                                && bounds[other] < shape_max[other] - 1.0e-9
-                        });
+                    let other_axes_overlap = (0..3).filter(|&other| other != index).all(|other| {
+                        bounds[other + 3] > shape_min[other] + 1.0e-9
+                            && bounds[other] < shape_max[other] - 1.0e-9
+                    });
                     if !other_axes_overlap {
                         continue;
                     }
