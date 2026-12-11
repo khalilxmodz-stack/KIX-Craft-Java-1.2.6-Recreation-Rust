@@ -127,9 +127,7 @@ impl PlayerPhysics {
         let requested = [self.velocity_x, self.velocity_y, self.velocity_z];
         let mut collision = self.resolve_motion(world, requested);
 
-        if (was_grounded || collision.on_ground)
-            && (collision.collided_x || collision.collided_z)
-        {
+        if (was_grounded || collision.on_ground) && (collision.collided_x || collision.collided_z) {
             let mut stepped = self.clone();
             stepped.x -= collision.dx;
             stepped.y -= collision.dy;
@@ -359,10 +357,7 @@ mod tests {
         let mut chunk = Chunk::new(ChunkPos::new(0, 0));
         for x in 0..16 {
             for z in 0..16 {
-                chunk.set_block(
-                    LocalBlockPos::new(x, 0, z).unwrap(),
-                    BlockId::STONE,
-                );
+                chunk.set_block(LocalBlockPos::new(x, 0, z).unwrap(), BlockId::STONE);
             }
         }
         world.insert_chunk(chunk);
@@ -387,10 +382,7 @@ mod tests {
         let mut chunk = world.remove_chunk(ChunkPos::new(0, 0)).unwrap();
         for y in 1..4 {
             for z in 0..16 {
-                chunk.set_block(
-                    LocalBlockPos::new(6, y, z).unwrap(),
-                    BlockId::STONE,
-                );
+                chunk.set_block(LocalBlockPos::new(6, y, z).unwrap(), BlockId::STONE);
             }
         }
         world.insert_chunk(chunk);

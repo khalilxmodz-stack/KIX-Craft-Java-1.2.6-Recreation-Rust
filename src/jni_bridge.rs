@@ -6,9 +6,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use jni::objects::{JClass, JString};
-use jni::sys::{
-    jboolean, jfloat, jfloatArray, jint, jintArray, jlong, JNI_FALSE, JNI_TRUE,
-};
+use jni::sys::{jboolean, jfloat, jfloatArray, jint, jintArray, jlong, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
 
 use crate::block::BlockId;
@@ -113,7 +111,9 @@ impl WorldSession {
             .unwrap_or_else(|| StoredChunk::new(position));
         stored.chunk = chunk;
         update_chunk_metadata(&mut stored, self.metadata.time);
-        self.store.save_chunk(&stored).map_err(|error| error.to_string())
+        self.store
+            .save_chunk(&stored)
+            .map_err(|error| error.to_string())
     }
 
     fn stream_to(&mut self, center: ChunkPos) -> Result<(), String> {
@@ -130,10 +130,7 @@ impl WorldSession {
             .world
             .chunk_positions()
             .filter(|position| {
-                position.x < min_x
-                    || position.x > max_x
-                    || position.z < min_z
-                    || position.z > max_z
+                position.x < min_x || position.x > max_x || position.z < min_z || position.z > max_z
             })
             .collect();
 
@@ -239,20 +236,35 @@ fn render_assets() -> Result<&'static RenderAssets, String> {
 
         map.set_face(BlockId::GRASS, BlockFace::Top, 0);
         map.set_face(BlockId::GRASS, BlockFace::Bottom, 2);
-        for face in [BlockFace::East, BlockFace::West, BlockFace::South, BlockFace::North] {
+        for face in [
+            BlockFace::East,
+            BlockFace::West,
+            BlockFace::South,
+            BlockFace::North,
+        ] {
             map.set_face(BlockId::GRASS, face, 3);
         }
 
         map.set_face(BlockId::LOG, BlockFace::Top, 21);
         map.set_face(BlockId::LOG, BlockFace::Bottom, 21);
-        for face in [BlockFace::East, BlockFace::West, BlockFace::South, BlockFace::North] {
+        for face in [
+            BlockFace::East,
+            BlockFace::West,
+            BlockFace::South,
+            BlockFace::North,
+        ] {
             map.set_face(BlockId::LOG, face, 20);
         }
 
         for block in [BlockId::SLAB, BlockId::DOUBLE_SLAB] {
             map.set_face(block, BlockFace::Top, 6);
             map.set_face(block, BlockFace::Bottom, 6);
-            for face in [BlockFace::East, BlockFace::West, BlockFace::South, BlockFace::North] {
+            for face in [
+                BlockFace::East,
+                BlockFace::West,
+                BlockFace::South,
+                BlockFace::North,
+            ] {
                 map.set_face(block, face, 5);
             }
         }
@@ -265,7 +277,12 @@ fn render_assets() -> Result<&'static RenderAssets, String> {
         ] {
             map.set_face(block, BlockFace::Top, top);
             map.set_face(block, BlockFace::Bottom, top);
-            for face in [BlockFace::East, BlockFace::West, BlockFace::South, BlockFace::North] {
+            for face in [
+                BlockFace::East,
+                BlockFace::West,
+                BlockFace::South,
+                BlockFace::North,
+            ] {
                 map.set_face(block, face, side);
             }
             map.set_occludes(block, false);
@@ -306,11 +323,7 @@ fn parse_player(tags: &BTreeMap<String, Tag>) -> Option<PlayerPhysics> {
     if pos.len() != 3 {
         return None;
     }
-    let mut player = PlayerPhysics::new(
-        pos[0],
-        pos[1] - PLAYER_EYE_HEIGHT,
-        pos[2],
-    );
+    let mut player = PlayerPhysics::new(pos[0], pos[1] - PLAYER_EYE_HEIGHT, pos[2]);
 
     if let Some(motion) = tags.get("Motion").and_then(numeric_list) {
         if motion.len() == 3 {
@@ -335,7 +348,9 @@ fn parse_player(tags: &BTreeMap<String, Tag>) -> Option<PlayerPhysics> {
 }
 
 fn numeric_list(tag: &Tag) -> Option<Vec<f64>> {
-    let Tag::List { elements, .. } = tag else { return None };
+    let Tag::List { elements, .. } = tag else {
+        return None;
+    };
     elements
         .iter()
         .map(|element| match element {
@@ -383,7 +398,10 @@ fn player_tags(player: &PlayerPhysics) -> BTreeMap<String, Tag> {
     tags.insert("FallDistance".to_owned(), Tag::Float(player.fall_distance));
     tags.insert("Fire".to_owned(), Tag::Short(0));
     tags.insert("Air".to_owned(), Tag::Short(300));
-    tags.insert("OnGround".to_owned(), Tag::Byte(if player.on_ground { 1 } else { 0 }));
+    tags.insert(
+        "OnGround".to_owned(),
+        Tag::Byte(if player.on_ground { 1 } else { 0 }),
+    );
     tags
 }
 
@@ -412,10 +430,16 @@ fn update_chunk_metadata(stored: &mut StoredChunk, world_time: i64) {
         }
     }
 
-    stored.level_data.insert("HeightMap".to_owned(), Tag::ByteArray(height_map));
+    stored
+        .level_data
+        .insert("HeightMap".to_owned(), Tag::ByteArray(height_map));
     stored.write_nibble_array("SkyLight", sky_light);
-    stored.level_data.insert("TerrainPopulated".to_owned(), Tag::Byte(1));
-    stored.level_data.insert("LastUpdate".to_owned(), Tag::Long(world_time));
+    stored
+        .level_data
+        .insert("TerrainPopulated".to_owned(), Tag::Byte(1));
+    stored
+        .level_data
+        .insert("LastUpdate".to_owned(), Tag::Long(world_time));
     stored.chunk.mark_saved();
 }
 
@@ -583,7 +607,14 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeStepPlayer(
             throw_java_error(&mut env, "world is not initialized");
             return std::ptr::null_mut();
         };
-        session.player.tick(&session.world, forward, strafe, jump != JNI_FALSE, yaw, pitch);
+        session.player.tick(
+            &session.world,
+            forward,
+            strafe,
+            jump != JNI_FALSE,
+            yaw,
+            pitch,
+        );
         session.metadata.time = session.metadata.time.saturating_add(1);
         let center = session.player.chunk_position();
         if let Err(error) = session.stream_to(center) {

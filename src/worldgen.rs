@@ -118,13 +118,15 @@ impl WorldGenerator {
             .clamp(MIN_HEIGHT as f64, MAX_HEIGHT as f64) as i32
     }
 
-
     fn chunk_feature_seed(self, position: ChunkPos, salt: i64) -> i64 {
         let mut random = JavaRandom::new(self.seed);
         let odd_x = random.next_long() / 2 * 2 + 1;
         let odd_z = random.next_long() / 2 * 2 + 1;
-        (i64::from(position.x).wrapping_mul(odd_x)
-            .wrapping_add(i64::from(position.z).wrapping_mul(odd_z)) ^ self.seed) ^ salt
+        (i64::from(position.x)
+            .wrapping_mul(odd_x)
+            .wrapping_add(i64::from(position.z).wrapping_mul(odd_z))
+            ^ self.seed)
+            ^ salt
     }
 
     fn carve_caves(self, chunk: &mut Chunk, position: ChunkPos) {
@@ -149,13 +151,13 @@ impl WorldGenerator {
                 y += pitch.sin() * 0.8;
                 z += yaw.sin() * pitch.cos() * 0.8;
                 yaw += (random.next_float() as f64 - 0.5) * 0.12;
-                pitch = (pitch * 0.7 + (random.next_float() as f64 - 0.5) * 0.04)
-                    .clamp(-0.35, 0.35);
+                pitch =
+                    (pitch * 0.7 + (random.next_float() as f64 - 0.5) * 0.04).clamp(-0.35, 0.35);
 
                 for bx in (x - radius).floor() as i32..=(x + radius).ceil() as i32 {
                     for bz in (z - radius).floor() as i32..=(z + radius).ceil() as i32 {
-                        for by in (y - radius * 0.65).floor() as i32
-                            ..=(y + radius * 0.65).ceil() as i32
+                        for by in
+                            (y - radius * 0.65).floor() as i32..=(y + radius * 0.65).ceil() as i32
                         {
                             if !(1..WORLD_HEIGHT as i32 - 1).contains(&by) {
                                 continue;
@@ -166,14 +168,22 @@ impl WorldGenerator {
                             if dx * dx + dy * dy + dz * dz > 1.0 {
                                 continue;
                             }
-                            let Some(local) = LocalBlockPos::new(bx as u8, by as u8, bz as u8) else {
+                            let Some(local) = LocalBlockPos::new(bx as u8, by as u8, bz as u8)
+                            else {
                                 continue;
                             };
                             let old = chunk.get_block(local);
-                            if old == BlockId::STONE || old == BlockId::DIRT || old == BlockId::GRASS {
+                            if old == BlockId::STONE
+                                || old == BlockId::DIRT
+                                || old == BlockId::GRASS
+                            {
                                 chunk.set_block(
                                     local,
-                                    if by < 10 { BlockId::LAVA_STILL } else { BlockId::AIR },
+                                    if by < 10 {
+                                        BlockId::LAVA_STILL
+                                    } else {
+                                        BlockId::AIR
+                                    },
                                 );
                             }
                         }
@@ -217,11 +227,10 @@ impl WorldGenerator {
                         * (random.next_double() * size as f64 / 16.0)
                         + 1.0;
 
-                    for bx in (cx - radius / 2.0).floor() as i32
-                        ..=(cx + radius / 2.0).ceil() as i32
+                    for bx in (cx - radius / 2.0).floor() as i32..=(cx + radius / 2.0).ceil() as i32
                     {
-                        for by in (cy - radius / 2.0).floor() as i32
-                            ..=(cy + radius / 2.0).ceil() as i32
+                        for by in
+                            (cy - radius / 2.0).floor() as i32..=(cy + radius / 2.0).ceil() as i32
                         {
                             for bz in (cz - radius / 2.0).floor() as i32
                                 ..=(cz + radius / 2.0).ceil() as i32
@@ -416,12 +425,15 @@ impl WorldGenerator {
     }
 }
 
-
-struct JavaRandom { seed: u64 }
+struct JavaRandom {
+    seed: u64,
+}
 
 impl JavaRandom {
     fn new(seed: i64) -> Self {
-        Self { seed: (seed as u64 ^ 0x5DEECE66D) & ((1_u64 << 48) - 1) }
+        Self {
+            seed: (seed as u64 ^ 0x5DEECE66D) & ((1_u64 << 48) - 1),
+        }
     }
     fn next_bits(&mut self, bits: u32) -> u32 {
         self.seed = self.seed.wrapping_mul(0x5DEECE66D).wrapping_add(0xB) & ((1_u64 << 48) - 1);
@@ -519,7 +531,9 @@ mod tests {
         for x in 0..16 {
             for z in 0..16 {
                 if generator.terrain_height(x, z) < 64 {
-                    assert!(chunk.get_block(LocalBlockPos::new(x as u8, 64, z as u8).unwrap()).is_water());
+                    assert!(chunk
+                        .get_block(LocalBlockPos::new(x as u8, 64, z as u8).unwrap())
+                        .is_water());
                     found = true;
                 }
             }
