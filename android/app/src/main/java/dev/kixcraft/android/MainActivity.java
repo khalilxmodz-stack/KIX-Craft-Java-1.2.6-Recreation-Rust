@@ -2,6 +2,7 @@ package dev.kixcraft.android;
 
 import android.app.Activity;
 import android.graphics.Color;
+import android.opengl.GLSurfaceView;
 import android.os.Bundle;
 import android.view.GestureDetector;
 import android.view.Gravity;
@@ -12,7 +13,8 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.opengl.GLSurfaceView;
+
+import java.io.File;
 
 public final class MainActivity extends Activity {
     private GLSurfaceView glSurfaceView;
@@ -21,6 +23,12 @@ public final class MainActivity extends Activity {
     private float previousTouchY;
     private ScaleGestureDetector scaleGestureDetector;
     private GestureDetector gestureDetector;
+
+    private boolean forwardHeld;
+    private boolean backwardHeld;
+    private boolean leftHeld;
+    private boolean rightHeld;
+    private boolean jumpHeld;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -38,7 +46,8 @@ public final class MainActivity extends Activity {
         glSurfaceView = new GLSurfaceView(this);
         glSurfaceView.setEGLContextClientVersion(2);
         glSurfaceView.setPreserveEGLContextOnPause(true);
-        renderer = new KixGlRenderer(this);
+        String savePath = new File(getFilesDir(), "worlds/AlphaWorld").getAbsolutePath();
+        renderer = new KixGlRenderer(this, savePath);
         glSurfaceView.setRenderer(renderer);
         glSurfaceView.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
 
@@ -70,7 +79,7 @@ public final class MainActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT));
 
         TextView overlay = new TextView(this);
-        overlay.setText("KIX CRAFT  |  RUST WORLD  |  JNI CHUNKS\nDrag: orbit  •  Pinch: zoom  •  Double tap: reset  •  Arrows: move");
+        overlay.setText("KIX CRAFT  |  RUST WORLD + LEGACY SAVE\nHold arrows: move  •  Jump: jump  •  Drag: look  •  Pinch: camera");
         overlay.setTextColor(Color.WHITE);
         overlay.setTextSize(12.0f);
         overlay.setPadding(14, 10, 14, 10);
@@ -82,11 +91,21 @@ public final class MainActivity extends Activity {
         overlayParams.setMargins(16, 16, 16, 16);
         root.addView(overlay, overlayParams);
 
-        root.addView(createWorldPad(), createPadLayoutParams());
+        LinearLayout controls = new LinearLayout(this);
+        controls.setGravity(Gravity.CENTER_VERTICAL);
+        controls.addView(createMovementPad());
+        controls.addView(createJumpButton());
+        FrameLayout.LayoutParams controlsParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.END);
+        controlsParams.setMargins(12, 12, 14, 18);
+        root.addView(controls, controlsParams);
+
         setContentView(root);
     }
 
-    private LinearLayout createWorldPad() {
+    private LinearLayout createMovementPad() {
         LinearLayout pad = new LinearLayout(this);
         pad.setOrientation(LinearLayout.VERTICAL);
         pad.setGravity(Gravity.CENTER);
@@ -95,16 +114,39 @@ public final class MainActivity extends Activity {
 
         LinearLayout middle = new LinearLayout(this);
         middle.setOrientation(LinearLayout.HORIZONTAL);
-        middle.addView(createMoveButton("←", -1, 0));
-        middle.addView(createMoveButton("→", 1, 0));
+        middle.addView(createHoldButton("←", () -> leftHeld = true, () -> leftHeld = false));
+        middle.addView(createHoldButton("→", () -> rightHeld = true, () -> rightHeld = false));
 
-        pad.addView(createMoveButton("↑", 0, -1));
+        pad.addView(createHoldButton("↑", () -> forwardHeld = true, () -> forwardHeld = false));
         pad.addView(middle);
-        pad.addView(createMoveButton("↓", 0, 1));
+        pad.addView(createHoldButton("↓", () -> backwardHeld = true, () -> backwardHeld = false));
         return pad;
     }
 
-    private Button createMoveButton(String label, int deltaX, int deltaZ) {
+    private Button createJumpButton() {
+        Button button = new Button(this);
+        button.setText("JUMP");
+        button.setAllCaps(false);
+        button.setTextSize(14.0f);
+        button.setMinWidth(70);
+        button.setMinimumWidth(70);
+        button.setMinHeight(54);
+        button.setMinimumHeight(54);
+        button.setOnTouchListener((view, event) -> {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                jumpHeld = true;
+                publishMovement();
+            } else if (event.getActionMasked() == MotionEvent.ACTION_UP
+                    || event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                jumpHeld = false;
+                publishMovement();
+            }
+            return true;
+        });
+        return button;
+    }
+
+    private Button createHoldButton(String label, Runnable onDown, Runnable onUp) {
         Button button = new Button(this);
         button.setText(label);
         button.setAllCaps(false);
@@ -114,18 +156,29 @@ public final class MainActivity extends Activity {
         button.setMinHeight(42);
         button.setMinimumHeight(42);
         button.setPadding(4, 0, 4, 0);
-        button.setOnClickListener(view ->
-                glSurfaceView.queueEvent(() -> renderer.moveFocus(deltaX, deltaZ)));
+        button.setOnTouchListener((view, event) -> {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                onDown.run();
+                publishMovement();
+                return true;
+            }
+            if (event.getActionMasked() == MotionEvent.ACTION_UP
+                    || event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                onUp.run();
+                publishMovement();
+                return true;
+            }
+            return true;
+        });
         return button;
     }
 
-    private FrameLayout.LayoutParams createPadLayoutParams() {
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM | Gravity.END);
-        params.setMargins(12, 12, 18, 18);
-        return params;
+    private void publishMovement() {
+        float forward = (forwardHeld ? 1.0f : 0.0f) - (backwardHeld ? 1.0f : 0.0f);
+        float strafe = (rightHeld ? 1.0f : 0.0f) - (leftHeld ? 1.0f : 0.0f);
+        if (glSurfaceView != null && renderer != null) {
+            glSurfaceView.queueEvent(() -> renderer.setMovementInput(forward, strafe, jumpHeld));
+        }
     }
 
     private boolean handleTouch(View view, MotionEvent event) {
@@ -164,6 +217,13 @@ public final class MainActivity extends Activity {
     @Override
     protected void onPause() {
         if (glSurfaceView != null) {
+            forwardHeld = false;
+            backwardHeld = false;
+            leftHeld = false;
+            rightHeld = false;
+            jumpHeld = false;
+            publishMovement();
+            NativeWorld.nativeSaveWorld();
             glSurfaceView.onPause();
         }
         super.onPause();

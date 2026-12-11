@@ -51,7 +51,17 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
                     + "}\n";
 
     private final Context context;
+    private final String savePath;
     private final Map<Long, ChunkGpuMesh> gpuChunkMeshes = new HashMap<>();
+
+    private volatile float moveForward;
+    private volatile float moveStrafe;
+    private volatile boolean jumpHeld;
+    private float[] playerState = new float[9];
+    private long lastTickNanos;
+    private double tickAccumulator;
+    private int currentChunkX = Integer.MIN_VALUE;
+    private int currentChunkZ = Integer.MIN_VALUE;
 
     private int program;
     private int textureId;
@@ -61,48 +71,56 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
     private int mvpLocation;
     private int samplerLocation;
     private float[] projection = identity();
-    private float yaw = 0.62f;
-    private float pitch = 0.48f;
-    private float cameraDistance = 128.0f;
-    private float targetX = 8.0f;
-    private float targetY = 38.0f;
-    private float targetZ = 8.0f;
+    private float yaw;
+    private float pitch;
+    private float cameraDistance = 0.18f;
+    private float fieldOfView = 70.0f;
     private boolean worldReady;
 
-    KixGlRenderer(Context context) {
+    KixGlRenderer(Context context, String savePath) {
         this.context = context.getApplicationContext();
+        this.savePath = savePath;
     }
 
     void onDrag(float deltaX, float deltaY) {
-        yaw += deltaX * 0.006f;
-        pitch = clamp(pitch - deltaY * 0.005f, 0.08f, 1.28f);
+        yaw = normalizeYaw(yaw + deltaX * 0.18f);
+        pitch = clamp(pitch - deltaY * 0.16f, -85.0f, 85.0f);
     }
 
     void onZoom(float scaleFactor) {
         if (!Float.isNaN(scaleFactor)
                 && !Float.isInfinite(scaleFactor)
                 && scaleFactor > 0.0f) {
-            cameraDistance = clamp(cameraDistance / scaleFactor, 38.0f, 240.0f);
+            cameraDistance = clamp(cameraDistance / scaleFactor, 0.12f, 6.0f);
         }
     }
 
     void resetCamera() {
-        yaw = 0.62f;
-        pitch = 0.48f;
-        cameraDistance = 128.0f;
-        targetX = 8.0f;
-        targetY = 38.0f;
-        targetZ = 8.0f;
+        yaw = 0.0f;
+        pitch = 0.0f;
+        cameraDistance = 0.18f;
     }
 
-    void moveFocus(int deltaChunkX, int deltaChunkZ) {
-        int[] positions = NativeWorld.nativeMoveCenter(deltaChunkX, deltaChunkZ);
-        if (positions == null) {
-            return;
+    void setMovementInput(float forward, float strafe, boolean jump) {
+        moveForward = clamp(forward, -1.0f, 1.0f);
+        moveStrafe = clamp(strafe, -1.0f, 1.0f);
+        jumpHeld = jump;
+    }
+
+    private static float normalizeYaw(float value) {
+        float result = value % 360.0f;
+        if (result >= 180.0f) result -= 360.0f;
+        if (result < -180.0f) result += 360.0f;
+        return result;
+    }
+
+    private void updatePlayerState(float[] state) {
+        if (state == null || state.length < 9) {
+            throw new IllegalStateException("Rust returned an invalid player state");
         }
-        targetX += deltaChunkX * CHUNK_SIZE;
-        targetZ += deltaChunkZ * CHUNK_SIZE;
-        refreshChunkMeshes(positions);
+        playerState = state;
+        yaw = state[3];
+        pitch = state[4];
     }
 
     @Override
@@ -125,12 +143,15 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         gpuChunkMeshes.clear();
 
         if (!worldReady) {
-            worldReady = NativeWorld.nativeCreateWorld(WORLD_SEED, CHUNK_RADIUS);
+            worldReady = NativeWorld.nativeCreateWorld(savePath, WORLD_SEED, CHUNK_RADIUS);
         }
         if (!worldReady) {
             throw new IllegalStateException("Rust world initialization failed");
         }
 
+        updatePlayerState(NativeWorld.nativeGetPlayerState());
+        currentChunkX = (int) Math.floor(playerState[0] / CHUNK_SIZE);
+        currentChunkZ = (int) Math.floor(playerState[2] / CHUNK_SIZE);
         int[] positions = NativeWorld.nativeGetChunkPositions();
         if (positions == null) {
             throw new IllegalStateException("Rust did not return generated chunks");
@@ -144,20 +165,52 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         int safeHeight = Math.max(height, 1);
         GLES20.glViewport(0, 0, safeWidth, safeHeight);
         projection = perspective((float) safeWidth / (float) safeHeight,
-                (float) Math.toRadians(62.0), 0.1f, 420.0f);
+                (float) Math.toRadians(fieldOfView), 0.05f, 320.0f);
     }
 
     @Override
     public void onDrawFrame(GL10 unused) {
+        long now = System.nanoTime();
+        if (lastTickNanos == 0L) {
+            lastTickNanos = now;
+        }
+        double elapsed = Math.min((now - lastTickNanos) / 1_000_000_000.0, 0.20);
+        lastTickNanos = now;
+        tickAccumulator += elapsed;
+        while (tickAccumulator >= 0.05) {
+            updatePlayerState(NativeWorld.nativeStepPlayer(
+                    moveForward, moveStrafe, jumpHeld, yaw, pitch));
+            tickAccumulator -= 0.05;
+        }
+
+        int chunkX = (int) Math.floor(playerState[0] / CHUNK_SIZE);
+        int chunkZ = (int) Math.floor(playerState[2] / CHUNK_SIZE);
+        if (chunkX != currentChunkX || chunkZ != currentChunkZ) {
+            currentChunkX = chunkX;
+            currentChunkZ = chunkZ;
+            int[] positions = NativeWorld.nativeGetChunkPositions();
+            if (positions != null) {
+                refreshChunkMeshes(positions);
+            }
+        }
+
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
 
-        float horizontal = cameraDistance * (float) Math.cos(pitch);
-        float eyeX = targetX + (float) Math.sin(yaw) * horizontal;
-        float eyeY = targetY + cameraDistance * (float) Math.sin(pitch);
-        float eyeZ = targetZ + (float) Math.cos(yaw) * horizontal;
+        float yawRadians = (float) Math.toRadians(yaw);
+        float pitchRadians = (float) Math.toRadians(pitch);
+        float horizontalLook = (float) Math.cos(pitchRadians);
+        float lookX = -(float) Math.sin(yawRadians) * horizontalLook;
+        float lookY = (float) Math.sin(pitchRadians);
+        float lookZ = (float) Math.cos(yawRadians) * horizontalLook;
+        float eyeX = playerState[0];
+        float eyeY = playerState[1] + 1.62f;
+        float eyeZ = playerState[2];
+        float cameraX = eyeX - lookX * cameraDistance;
+        float cameraY = eyeY - lookY * cameraDistance;
+        float cameraZ = eyeZ - lookZ * cameraDistance;
         float[] view = lookAt(
-                eyeX, eyeY, eyeZ,
-                targetX, targetY, targetZ,
+                cameraX, cameraY, cameraZ,
+                eyeX + lookX, eyeY + lookY, eyeZ + lookZ,
                 0.0f, 1.0f, 0.0f);
         float[] mvp = multiply(projection, view);
         float[][] frustumPlanes = extractFrustum(mvp);

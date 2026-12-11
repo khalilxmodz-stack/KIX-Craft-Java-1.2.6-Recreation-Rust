@@ -1,6 +1,6 @@
 package dev.kixcraft.android;
 
-/** Small JNI facade for the Rust world generator and chunk mesher. */
+/** JNI facade for legacy persistence, player simulation, and chunk meshing in Rust. */
 final class NativeWorld {
     static {
         System.loadLibrary("kixcraft_core");
@@ -9,14 +9,19 @@ final class NativeWorld {
     private NativeWorld() {
     }
 
-    static native boolean nativeCreateWorld(long seed, int chunkRadius);
+    static native boolean nativeCreateWorld(String savePath, long seed, int chunkRadius);
 
-    /** Returns pairs of chunk X/Z coordinates for every chunk currently kept in memory. */
     static native int[] nativeGetChunkPositions();
 
-    /** Moves the streaming center and returns the new set of loaded chunk coordinates. */
-    static native int[] nativeMoveCenter(int deltaChunkX, int deltaChunkZ);
-
-    /** Returns interleaved x,y,z,u,v,brightness values using absolute world positions. */
     static native float[] nativeBuildChunkMesh(int chunkX, int chunkZ);
+
+    /** State order: x, feetY, z, yaw, pitch, onGround, motionX, motionY, motionZ. */
+    static native float[] nativeGetPlayerState();
+
+    /** Advances one 20 Hz simulation tick and returns the updated player state. */
+    static native float[] nativeStepPlayer(
+            float forward, float strafe, boolean jump, float yaw, float pitch);
+
+    /** Flushes active chunks and the legacy level.dat metadata to disk. */
+    static native boolean nativeSaveWorld();
 }
