@@ -34,7 +34,7 @@ pub use texture::{DecodedTexture, TextureAtlas, TextureCatalog, TextureError, Te
 pub use world::World;
 pub use worldgen::WorldGenerator;
 
-/// Target game version used for compatibility work.
+/// Target game version used for compatibility work and legacy save tests.
 /// The legacy game version used for format and simulation compatibility checks.
 pub const GAME_VERSION: &str = "Minecraft Java Alpha v1.2.6";
 
