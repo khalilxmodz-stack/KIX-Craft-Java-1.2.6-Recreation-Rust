@@ -31,6 +31,8 @@ An independent Rust project aiming to recreate the gameplay and legacy world com
 - 16 x 16 pixel block-atlas grid for the uploaded 256 x 256 blocks.png.
 - Row-major atlas UV lookup and checked tile indices.
 - CPU chunk mesher that omits internal faces between adjacent solid blocks and retains chunk-edge faces.
+- Per-face texture tile selection (top, bottom, east, west, north, south).
+- Material occlusion controls, with transparent defaults for water, lava, and glass.
 - CI checks and tests for host, Android ARMv7, and Android ARM64 Rust compilation.
 
 ## Build locally
@@ -73,8 +75,10 @@ Texture files are not covered by the source-code license unless a separate asset
 ## Android support
 
 CI checks that the Rust library compiles for armv7-linux-androideabi and aarch64-linux-android.
-The current mesh output is CPU-side geometry only. OpenGL ES texture upload, GPU buffers, Android
-NativeActivity, touch input, and APK packaging are still later milestones. Passing Android target
+The current mesh output is CPU-side geometry only. Block IDs are not yet automatically mapped to
+all exact cells in blocks.png; the BlockTextureMap API allows each block and face to be mapped as
+those legacy tile indices are verified. Non-cube block models, OpenGL ES texture upload, GPU buffers,
+Android NativeActivity, touch input, and APK packaging are still later milestones. Passing Android target
 checks does not yet mean that an installable APK exists.
 
 See the Android README and the development roadmap in docs.
