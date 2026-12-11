@@ -130,9 +130,7 @@ impl NibbleArray {
 
     #[must_use]
     const fn linear_index(position: LocalBlockPos) -> usize {
-        ((position.x() as usize) << 11)
-            | ((position.z() as usize) << 7)
-            | position.y() as usize
+        ((position.x() as usize) << 11) | ((position.z() as usize) << 7) | position.y() as usize
     }
 }
 
