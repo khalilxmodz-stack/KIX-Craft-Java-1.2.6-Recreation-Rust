@@ -263,10 +263,7 @@ pub enum NbtError {
     InvalidModifiedUtf8,
     StringTooLong(usize),
     EndTagInNonEmptyList,
-    ListElementTypeMismatch {
-        expected: TagType,
-        actual: TagType,
-    },
+    ListElementTypeMismatch { expected: TagType, actual: TagType },
     AllocationFailed,
 }
 
@@ -404,8 +401,7 @@ fn read_string<R: Read>(reader: &mut R) -> Result<String, NbtError> {
 
 fn write_string<W: Write>(writer: &mut W, value: &str) -> Result<(), NbtError> {
     let bytes = encode_modified_utf8(value)?;
-    let length =
-        u16::try_from(bytes.len()).map_err(|_| NbtError::StringTooLong(bytes.len()))?;
+    let length = u16::try_from(bytes.len()).map_err(|_| NbtError::StringTooLong(bytes.len()))?;
     writer.write_all(&length.to_be_bytes())?;
     writer.write_all(&bytes)?;
     Ok(())
@@ -510,10 +506,7 @@ mod tests {
         entries.insert("Float".to_owned(), Tag::Float(0.5));
         entries.insert("Double".to_owned(), Tag::Double(0.25));
         entries.insert("Bytes".to_owned(), Tag::ByteArray(vec![0, 1, 127, 255]));
-        entries.insert(
-            "Text".to_owned(),
-            Tag::String("KIX\0 Craft 🌍".to_owned()),
-        );
+        entries.insert("Text".to_owned(), Tag::String("KIX\0 Craft 🌍".to_owned()));
         entries.insert(
             "Numbers".to_owned(),
             Tag::List {
@@ -529,8 +522,7 @@ mod tests {
 
         let mut encoded = Vec::new();
         original.write_to(&mut encoded).expect("NBT write succeeds");
-        let decoded =
-            NamedTag::read_from(&mut Cursor::new(encoded)).expect("NBT read succeeds");
+        let decoded = NamedTag::read_from(&mut Cursor::new(encoded)).expect("NBT read succeeds");
 
         assert_eq!(decoded, original);
     }
