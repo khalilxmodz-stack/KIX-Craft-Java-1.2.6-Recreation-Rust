@@ -3,8 +3,8 @@
 An independent Rust project aiming to recreate the gameplay and legacy world compatibility of
 **Minecraft Java Alpha v1.2.6**, with Android as the primary target.
 
-> **Status:** Milestone 0.6 foundation — legacy world storage, embedded textures, CPU chunk meshing,
-> camera matrices, and chunk-frustum culling. The project is not yet a playable game and does not produce an APK.
+> **Status:** Rust world/save foundation plus an installable Android OpenGL ES 2.0 rendering prototype.
+> The Android app draws a small generated demo terrain; it is not yet a playable Minecraft recreation.
 
 ## Project goals
 
@@ -15,7 +15,7 @@ An independent Rust project aiming to recreate the gameplay and legacy world com
 - Build an automated compatibility test suite using worlds and assets the user is allowed to use.
 - Keep the first milestones offline; no network feature is required for single-player.
 
-## Current implementation
+## Current Rust core
 
 - BlockId: raw 8-bit block IDs, including unknown IDs that must be preserved.
 - Chunk: 16 x 128 x 16 block data (32,768 bytes).
@@ -30,23 +30,43 @@ An independent Rust project aiming to recreate the gameplay and legacy world com
 - Packed 4-bit chunk arrays for block metadata and light data, using the legacy low/high nibble order.
 - Embedded PNG catalog for all 39 uploaded texture files, decoded to RGBA8 at runtime.
 - 16 x 16 pixel block-atlas grid for the uploaded 256 x 256 blocks.png.
-- Row-major atlas UV lookup and checked tile indices.
-- CPU chunk mesher that omits internal faces between adjacent solid blocks and retains chunk-edge faces.
-- Per-face texture tile selection (top, bottom, east, west, north, south).
-- Material occlusion controls, with transparent defaults for water, lava, and glass.
-- 3D camera vectors, OpenGL-compatible column-major matrices, perspective projection, and view transforms.
-- Six-plane frustum extraction and AABB-based visibility filtering for loaded chunks.
-- CI checks and tests for host, Android ARMv7, and Android ARM64 Rust compilation.
+- CPU chunk mesher with hidden-face removal and per-face texture selection.
+- Packed mesh vertex output for a GPU/JNI bridge: position, UV, and brightness (six f32 values).
+- Camera matrices, six-plane frustum extraction, and loaded-chunk visibility filtering.
 
-## Build locally
+## Android OpenGL ES prototype
 
-Install a stable Rust toolchain, then run:
+The Android app in `android/app` currently:
+
+- Runs an Android Activity using a continuous `GLSurfaceView` frame loop.
+- Creates an OpenGL ES 2.0 context.
+- Decodes and uploads the 256 x 256 block atlas as a GPU texture.
+- Generates a small 3 x 3 demonstration terrain and builds chunk meshes with hidden-side removal.
+- Uploads each visible chunk mesh to its own GPU vertex buffer object (VBO).
+- Draws the chunks with a perspective camera, depth testing, atlas UVs, and simple face shading.
+- Supports touch-drag camera orbit and GL context recreation.
+
+The demo currently uses provisional atlas tile indices 0 and 1. Exact Alpha block-ID texture mapping
+is still pending verification.
+
+## Build
+
+Rust core:
 
 ~~~sh
 cargo fmt --all -- --check
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 ~~~
+
+Android debug APK (JDK 17, Android SDK platform 35, Gradle 8.9):
+
+~~~sh
+cd android
+gradle --no-daemon :app:assembleDebug
+~~~
+
+GitHub Actions builds the debug APK and uploads it as the `kix-craft-android-debug` artifact.
 
 ## Formatting rules
 
@@ -57,35 +77,21 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 ## Texture assets and authorship
 
-The project uses the `texture/` directory for artwork created for KIX Craft:
-
-- `texture/block/` — block faces and block atlases.
-- `texture/mob/` — creature and mob textures.
-- `texture/gui/` — menus, buttons, inventory, and HUD.
-- `texture/item/` — item and tool icons.
-- `texture/environment/` — sky, clouds, water, and environmental effects.
-- `texture/particle/` — particles and small effects.
-- `texture/font/` — bitmap font sheets and glyphs.
-- `texture/misc/` — other game artwork.
-
-**Asset provenance statement:** The project author states that all textures they provide in this directory
-are redrawn by them and that no ready-made images are used. Keep this statement with the assets;
-record any future third-party contribution and its license separately. The statement is based on
-the author's declaration and is not an independent audit of each image.
+The project uses the `texture/` directory for artwork created for KIX Craft. The project author states
+that all textures they provide are redrawn by them and that no ready-made images are used. This is
+an author declaration, not an independent audit. Record future third-party contributions and their
+licenses separately.
 
 Texture files are not covered by the source-code license unless a separate asset license says so.
 
-## Android support
+## Android support and remaining integration
 
-CI checks that the Rust library compiles for armv7-linux-androideabi and aarch64-linux-android.
-The camera and frustum code is graphics-API independent and is ready for use by a renderer, but
-there is no OpenGL ES backend or NativeActivity glue yet. The current mesher still emits CPU-side
-geometry only. Block IDs are not yet automatically mapped to all exact cells in blocks.png;
-the BlockTextureMap API allows each block and face to be mapped as those legacy tile indices are
-verified. Non-cube block models, texture upload, GPU buffers, touch input, and APK packaging remain
-later milestones. Passing Android target checks does not yet mean that an installable APK exists.
-
-See the Android README and the development roadmap in docs.
+The Rust CI checks `armv7-linux-androideabi` and `aarch64-linux-android`. The Android Java renderer
+is architecture-independent and produces a debug APK. The current APK is a graphics proof-of-concept:
+its demo chunks are generated in Java and it does not yet call the Rust world/save code via JNI.
+The next integration task is to bridge Rust `World` and `ChunkMesh` into the Android renderer, replace
+the demo terrain with real loaded/generated Alpha chunks, and verify tile indices. Lighting, non-cube
+block shapes, player movement/collision, inventory, sounds, entities, and gameplay parity remain future work.
 
 ## Reference archive and compatibility boundary
 

@@ -37,6 +37,25 @@ impl ChunkMesh {
     pub fn is_empty(&self) -> bool {
         self.vertices.is_empty()
     }
+
+    /// Packs positions, UVs, and precomputed face brightness for a renderer vertex buffer.
+    ///
+    /// Each vertex is six f32 values: x, y, z, u, v, brightness.
+    #[must_use]
+    pub fn to_interleaved_f32(&self) -> Vec<f32> {
+        let mut output = Vec::with_capacity(self.vertices.len() * 6);
+        for vertex in &self.vertices {
+            output.extend_from_slice(&[
+                vertex.position[0] as f32,
+                vertex.position[1] as f32,
+                vertex.position[2] as f32,
+                vertex.uv[0],
+                vertex.uv[1],
+                f32::from(vertex.shade) / 255.0,
+            ]);
+        }
+        output
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -403,6 +422,28 @@ mod tests {
 
         assert_eq!(mesh.visible_faces, 11);
         assert_eq!(mesh.vertex_count(), 66);
+    }
+
+    #[test]
+    fn mesh_vertex_data_packs_to_the_renderer_float_layout() {
+        let atlas = block_atlas();
+        let mut chunk = Chunk::new(ChunkPos::new(0, 0));
+        let mut textures = BlockTextureMap::new(0);
+        textures.set(BlockId::STONE, 5);
+        chunk.set_block(
+            LocalBlockPos::new(3, 12, 4).expect("valid local coordinate"),
+            BlockId::STONE,
+        );
+
+        let mesh = build_chunk_mesh(ChunkPos::new(0, 0), &chunk, &atlas, &textures)
+            .expect("mesh builds");
+        let packed = mesh.to_interleaved_f32();
+
+        assert_eq!(packed.len(), mesh.vertex_count() * 6);
+        assert_eq!(packed.len(), 36 * 6);
+        assert_eq!(packed[0], mesh.vertices[0].position[0] as f32);
+        assert_eq!(packed[3], mesh.vertices[0].uv[0]);
+        assert_eq!(packed[5], 1.0);
     }
 
     #[test]
