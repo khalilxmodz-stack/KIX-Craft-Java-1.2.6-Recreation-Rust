@@ -253,7 +253,16 @@ impl LegacyWorldStore {
             None => return Err(StorageError::MissingBlocksTag),
         };
 
-        let chunk = Chunk::from_raw(position, blocks)?;
+        let mut chunk = Chunk::from_raw(position, blocks)?;
+        match level_data.get("Data") {
+            Some(Tag::ByteArray(metadata)) => chunk.set_metadata_from_raw(metadata)?,
+            Some(_) => {
+                return Err(StorageError::InvalidTag(
+                    "Level.Data must be a byte array",
+                ))
+            }
+            None => {}
+        }
 
         // The old loader treats the path as authoritative and repairs mismatched xPos/zPos.
         let mut level_data = level_data;
@@ -273,6 +282,10 @@ impl LegacyWorldStore {
         level_data.insert(
             "Blocks".to_owned(),
             Tag::ByteArray(stored.chunk.to_raw_bytes()),
+        );
+        level_data.insert(
+            "Data".to_owned(),
+            Tag::ByteArray(stored.chunk.metadata_bytes().to_vec()),
         );
 
         let root = NamedTag {
@@ -556,6 +569,7 @@ mod tests {
         let mut stored = StoredChunk::new(position);
         let local = LocalBlockPos::new(4, 70, 9).expect("valid block position");
         stored.set_block(local, BlockId::STONE);
+        stored.chunk.set_metadata(local, 11);
         stored.level_data.insert(
             "AuthorNote".to_owned(),
             Tag::String("created by KIX".to_owned()),
@@ -573,6 +587,7 @@ mod tests {
             .expect("saved chunk exists");
 
         assert_eq!(loaded.chunk.to_raw_bytes(), stored.chunk.to_raw_bytes());
+        assert_eq!(loaded.chunk.get_metadata(local), 11);
         assert_eq!(
             loaded.level_data.get("AuthorNote"),
             Some(&Tag::String("created by KIX".to_owned()))

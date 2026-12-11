@@ -61,6 +61,23 @@ impl World {
         let chunk = self.chunks.get(&position.chunk_pos())?;
         Some(chunk.get_block(local))
     }
+    /// Reads the metadata nibble for a block from a loaded chunk.
+    #[must_use]
+    pub fn get_metadata(&self, position: BlockPos) -> Option<u8> {
+        let local = position.local_pos()?;
+        let chunk = self.chunks.get(&position.chunk_pos())?;
+        Some(chunk.get_metadata(local))
+    }
+
+    /// Writes block metadata only when the owning chunk is already loaded.
+    pub fn set_metadata(&mut self, position: BlockPos, value: u8) -> Option<u8> {
+        let local = position.local_pos()?;
+        let chunk = self.chunks.get_mut(&position.chunk_pos())?;
+        let previous = chunk.get_metadata(local);
+        chunk.set_metadata(local, value);
+        Some(previous)
+    }
+
 
     /// Changes a block only when its chunk is already loaded.
     pub fn set_block(&mut self, position: BlockPos, block: BlockId) -> Option<BlockId> {

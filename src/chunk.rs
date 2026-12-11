@@ -2,6 +2,7 @@
 
 use crate::block::BlockId;
 use crate::coordinates::{ChunkPos, LocalBlockPos};
+use crate::nibble::{NibbleArray, NibbleArrayError};
 use crate::{CHUNK_SIZE, WORLD_HEIGHT};
 use core::fmt;
 
@@ -36,6 +37,7 @@ impl std::error::Error for ChunkDataError {}
 pub struct Chunk {
     position: ChunkPos,
     blocks: Vec<BlockId>,
+    metadata: NibbleArray,
     dirty: bool,
 }
 
@@ -45,6 +47,7 @@ impl Chunk {
         Self {
             position,
             blocks: vec![BlockId::AIR; CHUNK_VOLUME],
+            metadata: NibbleArray::new_zeroed(),
             dirty: true,
         }
     }
@@ -63,6 +66,7 @@ impl Chunk {
         Ok(Self {
             position,
             blocks,
+            metadata: NibbleArray::new_zeroed(),
             dirty: false,
         })
     }
@@ -76,6 +80,35 @@ impl Chunk {
     pub fn get_block(&self, local: LocalBlockPos) -> BlockId {
         self.blocks[Self::index(local)]
     }
+    /// Returns the four-bit block metadata value stored in Level.Data.
+    #[must_use]
+    pub fn get_metadata(&self, local: LocalBlockPos) -> u8 {
+        self.metadata.get(local)
+    }
+
+    /// Writes block metadata without changing the block ID.
+    pub fn set_metadata(&mut self, local: LocalBlockPos, value: u8) -> bool {
+        let previous = self.metadata.set(local, value);
+        if previous != (value & 0x0F) {
+            self.dirty = true;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Loads the packed legacy Level.Data array.
+    pub fn set_metadata_from_raw(&mut self, raw: &[u8]) -> Result<(), NibbleArrayError> {
+        self.metadata = NibbleArray::from_raw(raw)?;
+        Ok(())
+    }
+
+    /// Returns the packed legacy Level.Data array.
+    #[must_use]
+    pub fn metadata_bytes(&self) -> &[u8] {
+        self.metadata.as_bytes()
+    }
+
 
     /// Changes one block and returns true when the stored value changed.
     pub fn set_block(&mut self, local: LocalBlockPos, block: BlockId) -> bool {
@@ -146,5 +179,20 @@ mod tests {
 
         assert_eq!(error.expected, CHUNK_VOLUME);
         assert_eq!(error.actual, 12);
+    }    #[test]
+    fn block_metadata_round_trips_in_legacy_nibble_order() {
+        let mut chunk = Chunk::new(ChunkPos::new(-1, 2));
+        let lower = LocalBlockPos::new(4, 70, 9).unwrap();
+        let upper = LocalBlockPos::new(4, 71, 9).unwrap();
+        chunk.set_metadata(lower, 12);
+        chunk.set_metadata(upper, 3);
+        let raw = chunk.metadata_bytes().to_vec();
+        let mut loaded = Chunk::from_raw(ChunkPos::new(-1, 2), &chunk.to_raw_bytes()).unwrap();
+        loaded.set_metadata_from_raw(&raw).unwrap();
+        assert_eq!(loaded.get_metadata(lower), 12);
+        assert_eq!(loaded.get_metadata(upper), 3);
+        assert_eq!(loaded.metadata_bytes(), raw);
     }
+
+
 }

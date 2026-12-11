@@ -143,6 +143,94 @@ impl BlockId {
         }
     }
 
+    /// Light attenuation for this block on the legacy 0..=15 light scale.
+    #[must_use]
+    pub const fn light_opacity(self) -> u8 {
+        match self.0 {
+            0 | 6 | 10 | 11 | 20 | 37..=40 | 50..=51 | 55 | 59 | 63..=69
+            | 75..=78 | 83 | 90 => 0,
+            8 | 9 | 79 => 3,
+            18 => 1,
+            _ => 15,
+        }
+    }
+
+    /// Returns local collision boxes for this block ID and its four-bit metadata.
+    #[must_use]
+    pub fn collision_boxes(self, metadata: u8) -> Vec<BlockAabb> {
+        let full = BlockAabb::FULL;
+        match self.0 {
+            0 | 6 | 8..=11 | 30..=34 | 37..=40 | 50..=51 | 55 | 59
+            | 63 | 65..=66 | 68..=69 | 75..=77 | 83 | 90 => Vec::new(),
+            44 => {
+                let (min_y, max_y) = if metadata & 8 != 0 {
+                    (0.5, 1.0)
+                } else {
+                    (0.0, 0.5)
+                };
+                vec![BlockAabb::new([0.0, min_y, 0.0], [1.0, max_y, 1.0])]
+            }
+            53 | 67 => match metadata & 3 {
+                0 => vec![
+                    BlockAabb::new([0.0, 0.0, 0.0], [0.5, 0.5, 1.0]),
+                    BlockAabb::new([0.5, 0.0, 0.0], [1.0, 1.0, 1.0]),
+                ],
+                1 => vec![
+                    BlockAabb::new([0.0, 0.0, 0.0], [0.5, 1.0, 1.0]),
+                    BlockAabb::new([0.5, 0.0, 0.0], [1.0, 0.5, 1.0]),
+                ],
+                2 => vec![
+                    BlockAabb::new([0.0, 0.0, 0.0], [1.0, 0.5, 0.5]),
+                    BlockAabb::new([0.0, 0.0, 0.5], [1.0, 1.0, 1.0]),
+                ],
+                _ => vec![
+                    BlockAabb::new([0.0, 0.0, 0.0], [1.0, 1.0, 0.5]),
+                    BlockAabb::new([0.0, 0.0, 0.5], [1.0, 0.5, 1.0]),
+                ],
+            },
+            60 => vec![BlockAabb::new([0.0, 0.0, 0.0], [1.0, 15.0 / 16.0, 1.0])],
+            70 | 72 => {
+                let height = if metadata & 8 != 0 { 0.03125 } else { 0.0625 };
+                vec![BlockAabb::new([0.0625, 0.0, 0.0625], [0.9375, height, 0.9375])]
+            }
+            78 => {
+                let height = f64::from((metadata & 7) + 1) / 8.0;
+                vec![BlockAabb::new([0.0, 0.0, 0.0], [1.0, height, 1.0])]
+            }
+            81 => vec![BlockAabb::new(
+                [1.0 / 16.0, 0.0, 1.0 / 16.0],
+                [15.0 / 16.0, 1.0, 15.0 / 16.0],
+            )],
+            85 => vec![BlockAabb::new([0.375, 0.0, 0.375], [0.625, 1.5, 0.625])],
+            88 => vec![BlockAabb::new(
+                [0.0, 0.0, 0.0],
+                [1.0, 14.0 / 16.0, 1.0],
+            )],
+            64 | 71 => {
+                let direction = if metadata & 4 == 0 {
+                    metadata.wrapping_sub(1) & 3
+                } else {
+                    metadata & 3
+                };
+                let open = metadata & 4 != 0;
+                let thickness = 3.0 / 16.0;
+                let (min, max) = match (direction, open) {
+                    (0, false) => ([0.0, 0.0, 0.0], [1.0, 1.0, thickness]),
+                    (1, false) => ([1.0 - thickness, 0.0, 0.0], [1.0, 1.0, 1.0]),
+                    (2, false) => ([0.0, 0.0, 1.0 - thickness], [1.0, 1.0, 1.0]),
+                    (3, false) => ([0.0, 0.0, 0.0], [thickness, 1.0, 1.0]),
+                    (0, true) => ([1.0 - thickness, 0.0, 0.0], [1.0, 1.0, 1.0]),
+                    (1, true) => ([0.0, 0.0, 0.0], [1.0, 1.0, thickness]),
+                    (2, true) => ([0.0, 0.0, 0.0], [thickness, 1.0, 1.0]),
+                    _ => ([0.0, 0.0, 1.0 - thickness], [1.0, 1.0, 1.0]),
+                };
+                vec![BlockAabb::new(min, max)]
+            }
+            _ if self.is_solid_for_player() => vec![full],
+            _ => Vec::new(),
+        }
+    }
+
     /// Whether this numeric ID has a block definition in the Alpha 1.2.6 registry.
     /// ID zero is air, not a registered Block instance.
     #[must_use]
@@ -216,6 +304,25 @@ impl BlockId {
         )
     }
 }
+/// A local axis-aligned collision box inside a block.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BlockAabb {
+    pub min: [f64; 3],
+    pub max: [f64; 3],
+}
+
+impl BlockAabb {
+    pub const FULL: Self = Self {
+        min: [0.0, 0.0, 0.0],
+        max: [1.0, 1.0, 1.0],
+    };
+
+    #[must_use]
+    pub const fn new(min: [f64; 3], max: [f64; 3]) -> Self {
+        Self { min, max }
+    }
+}
+
 impl From<u8> for BlockId {
     fn from(v: u8) -> Self {
         Self::new(v)
@@ -250,6 +357,24 @@ mod tests {
         assert!(!BlockId::new(36).has_alpha_block_definition());
         assert!(BlockId::WOOL.has_alpha_block_definition());
         assert!(BlockId::STONE.has_alpha_block_definition());
+    }
+
+    #[test]
+    fn metadata_selects_slab_and_stair_collision_boxes() {
+        assert_eq!(BlockId::SLAB.collision_boxes(0)[0].max[1], 0.5);
+        assert_eq!(BlockId::SLAB.collision_boxes(8)[0].min[1], 0.5);
+        let stair = BlockId::OAK_STAIRS.collision_boxes(0);
+        assert_eq!(stair.len(), 2);
+        assert_eq!(stair[0].max, [0.5, 0.5, 1.0]);
+        assert_eq!(stair[1].max, [1.0, 1.0, 1.0]);
+    }
+
+    #[test]
+    fn partial_blocks_have_non_full_collision_boxes() {
+        assert!(BlockId::WATER_STILL.collision_boxes(0).is_empty());
+        assert_eq!(BlockId::SOUL_SAND.collision_boxes(0)[0].max[1], 14.0 / 16.0);
+        assert_eq!(BlockId::FARMLAND.collision_boxes(0)[0].max[1], 15.0 / 16.0);
+        assert_eq!(BlockId::CACTUS.collision_boxes(0)[0].min[0], 1.0 / 16.0);
     }
 
     #[test]

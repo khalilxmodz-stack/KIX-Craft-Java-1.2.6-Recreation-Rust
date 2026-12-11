@@ -11,6 +11,7 @@ use jni::JNIEnv;
 
 use crate::block::BlockId;
 use crate::coordinates::{BlockPos, ChunkPos, LocalBlockPos};
+use crate::lighting::propagate_lighting;
 use crate::mesh::{build_chunk_mesh, BlockFace, BlockTextureMap};
 use crate::nbt::{Tag, TagType};
 use crate::nibble::NibbleArray;
@@ -112,6 +113,11 @@ impl WorldSession {
             .unwrap_or_else(|| StoredChunk::new(position));
         stored.chunk = chunk;
         update_chunk_metadata(&mut stored, self.metadata.time);
+        let lighting = propagate_lighting(&self.world);
+        if let Some(chunk_lighting) = lighting.get(&position) {
+            stored.write_nibble_array("SkyLight", chunk_lighting.sky.clone());
+            stored.write_nibble_array("BlockLight", chunk_lighting.block.clone());
+        }
         self.store
             .save_chunk(&stored)
             .map_err(|error| error.to_string())

@@ -317,48 +317,54 @@ fn clip_axis(world: &World, bounds: [f64; 6], mut amount: f64, axis: Axis) -> f6
     if amount.abs() < 1.0e-10 {
         return 0.0;
     }
-    let mut min = [bounds[0], bounds[1], bounds[2]];
-    let mut max = [bounds[3], bounds[4], bounds[5]];
+
     let index = match axis {
         Axis::X => 0,
         Axis::Y => 1,
         Axis::Z => 2,
     };
+    let mut sweep_min = [bounds[0], bounds[1], bounds[2]];
+    let mut sweep_max = [bounds[3], bounds[4], bounds[5]];
     if amount < 0.0 {
-        min[index] += amount;
+        sweep_min[index] += amount;
     } else {
-        max[index] += amount;
+        sweep_max[index] += amount;
     }
 
-    for x in floor_i32(min[0])..=floor_i32(max[0] - 1.0e-7) {
-        for y in floor_i32(min[1])..=floor_i32(max[1] - 1.0e-7) {
-            for z in floor_i32(min[2])..=floor_i32(max[2] - 1.0e-7) {
-                let Some(block) = world.get_block(BlockPos::new(x, y, z)) else {
+    for x in floor_i32(sweep_min[0])..=floor_i32(sweep_max[0] - 1.0e-7) {
+        for y in floor_i32(sweep_min[1])..=floor_i32(sweep_max[1] - 1.0e-7) {
+            for z in floor_i32(sweep_min[2])..=floor_i32(sweep_max[2] - 1.0e-7) {
+                let position = BlockPos::new(x, y, z);
+                let Some(block) = world.get_block(position) else {
                     continue;
                 };
-                if !block.is_solid_for_player() {
-                    continue;
-                }
-                match axis {
-                    Axis::X if amount > 0.0 && bounds[3] <= f64::from(x) => {
-                        amount = amount.min(f64::from(x) - bounds[3]);
+                let metadata = world.get_metadata(position).unwrap_or(0);
+                for shape in block.collision_boxes(metadata) {
+                    let shape_min = [
+                        f64::from(x) + shape.min[0],
+                        f64::from(y) + shape.min[1],
+                        f64::from(z) + shape.min[2],
+                    ];
+                    let shape_max = [
+                        f64::from(x) + shape.max[0],
+                        f64::from(y) + shape.max[1],
+                        f64::from(z) + shape.max[2],
+                    ];
+                    let other_axes_overlap = (0..3)
+                        .filter(|&other| other != index)
+                        .all(|other| {
+                            bounds[other + 3] > shape_min[other] + 1.0e-9
+                                && bounds[other] < shape_max[other] - 1.0e-9
+                        });
+                    if !other_axes_overlap {
+                        continue;
                     }
-                    Axis::X if amount < 0.0 && bounds[0] >= f64::from(x + 1) => {
-                        amount = amount.max(f64::from(x + 1) - bounds[0]);
+
+                    if amount > 0.0 && bounds[index + 3] <= shape_min[index] {
+                        amount = amount.min(shape_min[index] - bounds[index + 3]);
+                    } else if amount < 0.0 && bounds[index] >= shape_max[index] {
+                        amount = amount.max(shape_max[index] - bounds[index]);
                     }
-                    Axis::Y if amount > 0.0 && bounds[4] <= f64::from(y) => {
-                        amount = amount.min(f64::from(y) - bounds[4]);
-                    }
-                    Axis::Y if amount < 0.0 && bounds[1] >= f64::from(y + 1) => {
-                        amount = amount.max(f64::from(y + 1) - bounds[1]);
-                    }
-                    Axis::Z if amount > 0.0 && bounds[5] <= f64::from(z) => {
-                        amount = amount.min(f64::from(z) - bounds[5]);
-                    }
-                    Axis::Z if amount < 0.0 && bounds[2] >= f64::from(z + 1) => {
-                        amount = amount.max(f64::from(z + 1) - bounds[2]);
-                    }
-                    _ => {}
                 }
             }
         }
