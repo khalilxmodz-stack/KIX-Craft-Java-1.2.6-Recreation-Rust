@@ -24,15 +24,18 @@
 - [x] Preserve unknown chunk NBT fields during a load/save cycle.
 - [x] level.dat Data compound load/save.
 - [x] level.dat_old backup rotation.
+- [x] Typed level metadata for seed, spawn, time, player data, and unknown tags.
+- [x] Packed 4-bit arrays for Data, SkyLight, and BlockLight fields.
 - [ ] Validate against a real user-owned Alpha 1.2.6 save folder.
-- [ ] Load and preserve player NBT and entity/tile-entity records through typed APIs.
+- [ ] Add typed accessors for every player field and entity/tile-entity record.
 
 **Format correction:** Alpha 1.2.6 in the supplied reference uses individual GZip-compressed NBT chunk
 files. McRegion and Anvil region-file containers are not the target storage format.
 
 ## Milestone 0.4 — World simulation
 
-- [ ] Chunk height-map and lighting behavior.
+- [ ] Calculate and update chunk height maps when blocks change.
+- [ ] Implement light propagation and sky/block light recalculation.
 - [ ] Deterministic seed and terrain-generation tests.
 - [ ] World spawn and time simulation.
 - [ ] Save/load regression tests using user-owned Alpha 1.2.6 worlds.
