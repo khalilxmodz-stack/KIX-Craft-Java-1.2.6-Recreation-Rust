@@ -3,8 +3,7 @@
 An independent Rust project aiming to recreate the gameplay and legacy world compatibility of
 **Minecraft Java Alpha v1.2.6**, with Android as the primary target.
 
-> **Status:** Milestone 0.4 — legacy save storage, packed nibble arrays, and typed world metadata. This is not a
-> playable game yet and does not produce an APK at this stage.
+> **Status:** Milestone 0.5 — legacy world storage, embedded texture pipeline, texture atlas, and CPU chunk mesher. The project is not yet a playable game and does not produce an APK.
 
 ## Project goals
 
@@ -28,6 +27,10 @@ An independent Rust project aiming to recreate the gameplay and legacy world com
 - level.dat Data compound loading, saving, and level.dat_old backup rotation.
 - Typed world metadata for seed, spawn, time, last-played, player compound, and unknown tags.
 - Packed 4-bit chunk arrays for block metadata and light data, using the legacy low/high nibble order.
+- Embedded PNG catalog for all 39 uploaded texture files, decoded to RGBA8 at runtime.
+- 16 x 16 pixel block-atlas grid for the uploaded 256 x 256 blocks.png.
+- Row-major atlas UV lookup and checked tile indices.
+- CPU chunk mesher that omits internal faces between adjacent solid blocks and retains chunk-edge faces.
 - CI checks and tests for host, Android ARMv7, and Android ARM64 Rust compilation.
 
 ## Build locally
@@ -70,8 +73,9 @@ Texture files are not covered by the source-code license unless a separate asset
 ## Android support
 
 CI checks that the Rust library compiles for armv7-linux-androideabi and aarch64-linux-android.
-The Android NativeActivity shell, NDK packaging, input layer, renderer, and APK workflow are later
-milestones. Passing these checks does not yet mean that an installable APK exists.
+The current mesh output is CPU-side geometry only. OpenGL ES texture upload, GPU buffers, Android
+NativeActivity, touch input, and APK packaging are still later milestones. Passing Android target
+checks does not yet mean that an installable APK exists.
 
 See the Android README and the development roadmap in docs.
 
