@@ -1,8 +1,9 @@
-//! Loaded chunk collection and world-coordinate block access.
+//! Loaded chunk collection, world-coordinate access, and render visibility queries.
 
 use std::collections::BTreeMap;
 
 use crate::block::BlockId;
+use crate::camera::{Aabb, Frustum};
 use crate::chunk::Chunk;
 use crate::coordinates::{BlockPos, ChunkPos};
 
@@ -65,12 +66,27 @@ impl World {
         chunk.set_block(local, block);
         Some(previous)
     }
+
+    /// Returns loaded chunks whose world-space bounds intersect a camera frustum.
+    ///
+    /// This only filters already-loaded chunks; it never creates or loads world data.
+    pub fn visible_chunk_positions(&self, frustum: &Frustum) -> Vec<ChunkPos> {
+        self.chunks
+            .iter()
+            .filter_map(|(position, _)| {
+                frustum
+                    .intersects_aabb(Aabb::for_chunk(*position))
+                    .then_some(*position)
+            })
+            .collect()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::World;
     use crate::block::BlockId;
+    use crate::camera::{Camera, Vec3};
     use crate::coordinates::{BlockPos, ChunkPos};
 
     #[test]
@@ -102,5 +118,29 @@ mod tests {
         world.ensure_chunk(ChunkPos::new(0, 0));
 
         assert_eq!(world.get_block(BlockPos::new(0, 128, 0)), None);
+    }
+
+    #[test]
+    fn visibility_query_returns_only_loaded_chunks_in_the_camera_frustum() {
+        let mut world = World::new();
+        world.ensure_chunk(ChunkPos::new(0, -2));
+        world.ensure_chunk(ChunkPos::new(0, 1));
+        world.ensure_chunk(ChunkPos::new(20, -2));
+
+        let camera = Camera::new(
+            Vec3::new(8.0, 64.0, 8.0),
+            Vec3::new(8.0, 64.0, 0.0),
+            Vec3::new(0.0, 1.0, 0.0),
+            core::f32::consts::FRAC_PI_2,
+            1.0,
+            0.1,
+            128.0,
+        )
+        .expect("valid camera");
+
+        let visible = world.visible_chunk_positions(&camera.frustum());
+
+        assert_eq!(visible, vec![ChunkPos::new(0, -2)]);
+        assert_eq!(world.loaded_chunk_count(), 3);
     }
 }

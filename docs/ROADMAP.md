@@ -29,8 +29,8 @@
 - [ ] Validate against a real user-owned Alpha 1.2.6 save folder.
 - [ ] Add typed accessors for every player field and entity/tile-entity record.
 
-**Format correction:** Alpha 1.2.6 in the supplied reference uses individual GZip-compressed NBT chunk
-files. McRegion and Anvil region-file containers are not the target storage format.
+**Format correction:** Alpha 1.2.6 in the supplied reference uses individual GZip-compressed NBT
+chunk files. McRegion and Anvil region-file containers are not the target storage format.
 
 ## Milestone 0.4 — World simulation
 
@@ -55,9 +55,13 @@ files. McRegion and Anvil region-file containers are not the target storage form
 
 ## Milestone 0.6 — Android rendering prototype
 
+- [x] 3D vector and column-major matrix math for an OpenGL-compatible camera.
+- [x] Perspective and view matrices with validated camera parameters.
+- [x] Six-plane frustum extraction and AABB intersection.
+- [x] World-level visibility query for loaded chunks.
 - [ ] Android NativeActivity integration with Rust.
-- [ ] OpenGL ES renderer.
-- [ ] Chunk mesh generation and frustum culling.
+- [ ] OpenGL ES renderer and GPU resource lifecycle.
+- [ ] Chunk mesh upload, draw calls, and frame loop.
 - [ ] Touch controls and a simple in-game debug overlay.
 - [ ] ARMv7 and ARM64 APK builds.
 
@@ -69,5 +73,5 @@ files. McRegion and Anvil region-file containers are not the target storage form
 - [ ] Legacy entity and mob behavior.
 - [ ] Sound, UI, and compatibility regression suite.
 
-The current repository state is a data and save-format foundation only. It is not yet a playable game
-and does not yet produce an APK.
+The current repository state is still a core and rendering-foundation project. It is not yet a playable
+game and does not yet produce an APK.

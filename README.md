@@ -3,7 +3,8 @@
 An independent Rust project aiming to recreate the gameplay and legacy world compatibility of
 **Minecraft Java Alpha v1.2.6**, with Android as the primary target.
 
-> **Status:** Milestone 0.5 — legacy world storage, embedded texture pipeline, texture atlas, and CPU chunk mesher. The project is not yet a playable game and does not produce an APK.
+> **Status:** Milestone 0.6 foundation — legacy world storage, embedded textures, CPU chunk meshing,
+> camera matrices, and chunk-frustum culling. The project is not yet a playable game and does not produce an APK.
 
 ## Project goals
 
@@ -33,6 +34,8 @@ An independent Rust project aiming to recreate the gameplay and legacy world com
 - CPU chunk mesher that omits internal faces between adjacent solid blocks and retains chunk-edge faces.
 - Per-face texture tile selection (top, bottom, east, west, north, south).
 - Material occlusion controls, with transparent defaults for water, lava, and glass.
+- 3D camera vectors, OpenGL-compatible column-major matrices, perspective projection, and view transforms.
+- Six-plane frustum extraction and AABB-based visibility filtering for loaded chunks.
 - CI checks and tests for host, Android ARMv7, and Android ARM64 Rust compilation.
 
 ## Build locally
@@ -75,11 +78,12 @@ Texture files are not covered by the source-code license unless a separate asset
 ## Android support
 
 CI checks that the Rust library compiles for armv7-linux-androideabi and aarch64-linux-android.
-The current mesh output is CPU-side geometry only. Block IDs are not yet automatically mapped to
-all exact cells in blocks.png; the BlockTextureMap API allows each block and face to be mapped as
-those legacy tile indices are verified. Non-cube block models, OpenGL ES texture upload, GPU buffers,
-Android NativeActivity, touch input, and APK packaging are still later milestones. Passing Android target
-checks does not yet mean that an installable APK exists.
+The camera and frustum code is graphics-API independent and is ready for use by a renderer, but
+there is no OpenGL ES backend or NativeActivity glue yet. The current mesher still emits CPU-side
+geometry only. Block IDs are not yet automatically mapped to all exact cells in blocks.png;
+the BlockTextureMap API allows each block and face to be mapped as those legacy tile indices are
+verified. Non-cube block models, texture upload, GPU buffers, touch input, and APK packaging remain
+later milestones. Passing Android target checks does not yet mean that an installable APK exists.
 
 See the Android README and the development roadmap in docs.
 

@@ -1,11 +1,12 @@
 //! Core data structures and compatibility formats for the KIX Craft Alpha 1.2.6 recreation.
 //!
-//! The crate begins with legacy world storage. Rendering, world generation, entities, and Android
-//! input will be added in later milestones.
+//! The crate builds on legacy world storage, a texture pipeline, CPU mesh generation, and
+//! camera visibility mathematics. The Android graphics backend is the next integration layer.
 
 #![forbid(unsafe_code)]
 
 pub mod block;
+pub mod camera;
 pub mod chunk;
 pub mod coordinates;
 pub mod mesh;
@@ -16,6 +17,7 @@ pub mod texture;
 pub mod world;
 
 pub use block::BlockId;
+pub use camera::{Aabb, Camera, CameraError, Frustum, Mat4, Vec3};
 pub use chunk::{Chunk, ChunkDataError, CHUNK_VOLUME};
 pub use coordinates::{BlockPos, ChunkPos, LocalBlockPos};
 pub use mesh::{build_chunk_mesh, BlockFace, BlockTextureMap, ChunkMesh, MeshError, MeshVertex};
