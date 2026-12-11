@@ -27,45 +27,201 @@ pub struct EmbeddedTextureAsset {
 }
 
 const EMBEDDED_ASSETS: &[EmbeddedTextureAsset] = &[
-    EmbeddedTextureAsset { path: "texture/block/blocks.png", category: TextureCategory::Blocks, bytes: include_bytes!("../texture/block/blocks.png") },
-    EmbeddedTextureAsset { path: "texture/block/particles.png", category: TextureCategory::Particles, bytes: include_bytes!("../texture/block/particles.png") },
-    EmbeddedTextureAsset { path: "texture/environment/clouds.png", category: TextureCategory::Environment, bytes: include_bytes!("../texture/environment/clouds.png") },
-    EmbeddedTextureAsset { path: "texture/environment/rain.png", category: TextureCategory::Environment, bytes: include_bytes!("../texture/environment/rain.png") },
-    EmbeddedTextureAsset { path: "texture/environment/snow.png", category: TextureCategory::Environment, bytes: include_bytes!("../texture/environment/snow.png") },
-    EmbeddedTextureAsset { path: "texture/font/default.png", category: TextureCategory::Font, bytes: include_bytes!("../texture/font/default.png") },
-    EmbeddedTextureAsset { path: "texture/gui/background.png", category: TextureCategory::Gui, bytes: include_bytes!("../texture/gui/background.png") },
-    EmbeddedTextureAsset { path: "texture/gui/container.png", category: TextureCategory::Gui, bytes: include_bytes!("../texture/gui/container.png") },
-    EmbeddedTextureAsset { path: "texture/gui/crafting.png", category: TextureCategory::Gui, bytes: include_bytes!("../texture/gui/crafting.png") },
-    EmbeddedTextureAsset { path: "texture/gui/furnace.png", category: TextureCategory::Gui, bytes: include_bytes!("../texture/gui/furnace.png") },
-    EmbeddedTextureAsset { path: "texture/gui/gui.png", category: TextureCategory::Gui, bytes: include_bytes!("../texture/gui/gui.png") },
-    EmbeddedTextureAsset { path: "texture/gui/inventory.png", category: TextureCategory::Gui, bytes: include_bytes!("../texture/gui/inventory.png") },
-    EmbeddedTextureAsset { path: "texture/gui/items.png", category: TextureCategory::Items, bytes: include_bytes!("../texture/gui/items.png") },
-    EmbeddedTextureAsset { path: "texture/gui/logo.png", category: TextureCategory::Gui, bytes: include_bytes!("../texture/gui/logo.png") },
-    EmbeddedTextureAsset { path: "texture/gui/unknown_pack.png", category: TextureCategory::Gui, bytes: include_bytes!("../texture/gui/unknown_pack.png") },
-    EmbeddedTextureAsset { path: "texture/mob/char.png", category: TextureCategory::Mobs, bytes: include_bytes!("../texture/mob/char.png") },
-    EmbeddedTextureAsset { path: "texture/mob/chicken.png", category: TextureCategory::Mobs, bytes: include_bytes!("../texture/mob/chicken.png") },
-    EmbeddedTextureAsset { path: "texture/mob/cow.png", category: TextureCategory::Mobs, bytes: include_bytes!("../texture/mob/cow.png") },
-    EmbeddedTextureAsset { path: "texture/mob/creeper.png", category: TextureCategory::Mobs, bytes: include_bytes!("../texture/mob/creeper.png") },
-    EmbeddedTextureAsset { path: "texture/mob/ghast.png", category: TextureCategory::Mobs, bytes: include_bytes!("../texture/mob/ghast.png") },
-    EmbeddedTextureAsset { path: "texture/mob/ghast_fire.png", category: TextureCategory::Mobs, bytes: include_bytes!("../texture/mob/ghast_fire.png") },
-    EmbeddedTextureAsset { path: "texture/mob/pig.png", category: TextureCategory::Mobs, bytes: include_bytes!("../texture/mob/pig.png") },
-    EmbeddedTextureAsset { path: "texture/mob/pigman.png", category: TextureCategory::Mobs, bytes: include_bytes!("../texture/mob/pigman.png") },
-    EmbeddedTextureAsset { path: "texture/mob/pigzombie.png", category: TextureCategory::Mobs, bytes: include_bytes!("../texture/mob/pigzombie.png") },
-    EmbeddedTextureAsset { path: "texture/mob/saddle.png", category: TextureCategory::Mobs, bytes: include_bytes!("../texture/mob/saddle.png") },
-    EmbeddedTextureAsset { path: "texture/mob/sheep.png", category: TextureCategory::Mobs, bytes: include_bytes!("../texture/mob/sheep.png") },
-    EmbeddedTextureAsset { path: "texture/mob/sheep_fur.png", category: TextureCategory::Mobs, bytes: include_bytes!("../texture/mob/sheep_fur.png") },
-    EmbeddedTextureAsset { path: "texture/mob/skeleton.png", category: TextureCategory::Mobs, bytes: include_bytes!("../texture/mob/skeleton.png") },
-    EmbeddedTextureAsset { path: "texture/mob/slime.png", category: TextureCategory::Mobs, bytes: include_bytes!("../texture/mob/slime.png") },
-    EmbeddedTextureAsset { path: "texture/mob/spider.png", category: TextureCategory::Mobs, bytes: include_bytes!("../texture/mob/spider.png") },
-    EmbeddedTextureAsset { path: "texture/mob/spider_eyes.png", category: TextureCategory::Mobs, bytes: include_bytes!("../texture/mob/spider_eyes.png") },
-    EmbeddedTextureAsset { path: "texture/mob/zombie.png", category: TextureCategory::Mobs, bytes: include_bytes!("../texture/mob/zombie.png") },
-    EmbeddedTextureAsset { path: "texture/misc/dial.png", category: TextureCategory::Misc, bytes: include_bytes!("../texture/misc/dial.png") },
-    EmbeddedTextureAsset { path: "texture/misc/foliagecolor.png", category: TextureCategory::Misc, bytes: include_bytes!("../texture/misc/foliagecolor.png") },
-    EmbeddedTextureAsset { path: "texture/misc/grasscolor.png", category: TextureCategory::Misc, bytes: include_bytes!("../texture/misc/grasscolor.png") },
-    EmbeddedTextureAsset { path: "texture/misc/pumpkinblur.png", category: TextureCategory::Misc, bytes: include_bytes!("../texture/misc/pumpkinblur.png") },
-    EmbeddedTextureAsset { path: "texture/misc/shadow.png", category: TextureCategory::Misc, bytes: include_bytes!("../texture/misc/shadow.png") },
-    EmbeddedTextureAsset { path: "texture/misc/vignette.png", category: TextureCategory::Misc, bytes: include_bytes!("../texture/misc/vignette.png") },
-    EmbeddedTextureAsset { path: "texture/misc/water.png", category: TextureCategory::Misc, bytes: include_bytes!("../texture/misc/water.png") },
+    EmbeddedTextureAsset {
+        path: "texture/block/blocks.png",
+        category: TextureCategory::Blocks,
+        bytes: include_bytes!("../texture/block/blocks.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/block/particles.png",
+        category: TextureCategory::Particles,
+        bytes: include_bytes!("../texture/block/particles.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/environment/clouds.png",
+        category: TextureCategory::Environment,
+        bytes: include_bytes!("../texture/environment/clouds.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/environment/rain.png",
+        category: TextureCategory::Environment,
+        bytes: include_bytes!("../texture/environment/rain.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/environment/snow.png",
+        category: TextureCategory::Environment,
+        bytes: include_bytes!("../texture/environment/snow.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/font/default.png",
+        category: TextureCategory::Font,
+        bytes: include_bytes!("../texture/font/default.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/gui/background.png",
+        category: TextureCategory::Gui,
+        bytes: include_bytes!("../texture/gui/background.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/gui/container.png",
+        category: TextureCategory::Gui,
+        bytes: include_bytes!("../texture/gui/container.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/gui/crafting.png",
+        category: TextureCategory::Gui,
+        bytes: include_bytes!("../texture/gui/crafting.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/gui/furnace.png",
+        category: TextureCategory::Gui,
+        bytes: include_bytes!("../texture/gui/furnace.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/gui/gui.png",
+        category: TextureCategory::Gui,
+        bytes: include_bytes!("../texture/gui/gui.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/gui/inventory.png",
+        category: TextureCategory::Gui,
+        bytes: include_bytes!("../texture/gui/inventory.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/gui/items.png",
+        category: TextureCategory::Items,
+        bytes: include_bytes!("../texture/gui/items.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/gui/logo.png",
+        category: TextureCategory::Gui,
+        bytes: include_bytes!("../texture/gui/logo.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/gui/unknown_pack.png",
+        category: TextureCategory::Gui,
+        bytes: include_bytes!("../texture/gui/unknown_pack.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/mob/char.png",
+        category: TextureCategory::Mobs,
+        bytes: include_bytes!("../texture/mob/char.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/mob/chicken.png",
+        category: TextureCategory::Mobs,
+        bytes: include_bytes!("../texture/mob/chicken.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/mob/cow.png",
+        category: TextureCategory::Mobs,
+        bytes: include_bytes!("../texture/mob/cow.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/mob/creeper.png",
+        category: TextureCategory::Mobs,
+        bytes: include_bytes!("../texture/mob/creeper.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/mob/ghast.png",
+        category: TextureCategory::Mobs,
+        bytes: include_bytes!("../texture/mob/ghast.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/mob/ghast_fire.png",
+        category: TextureCategory::Mobs,
+        bytes: include_bytes!("../texture/mob/ghast_fire.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/mob/pig.png",
+        category: TextureCategory::Mobs,
+        bytes: include_bytes!("../texture/mob/pig.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/mob/pigman.png",
+        category: TextureCategory::Mobs,
+        bytes: include_bytes!("../texture/mob/pigman.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/mob/pigzombie.png",
+        category: TextureCategory::Mobs,
+        bytes: include_bytes!("../texture/mob/pigzombie.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/mob/saddle.png",
+        category: TextureCategory::Mobs,
+        bytes: include_bytes!("../texture/mob/saddle.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/mob/sheep.png",
+        category: TextureCategory::Mobs,
+        bytes: include_bytes!("../texture/mob/sheep.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/mob/sheep_fur.png",
+        category: TextureCategory::Mobs,
+        bytes: include_bytes!("../texture/mob/sheep_fur.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/mob/skeleton.png",
+        category: TextureCategory::Mobs,
+        bytes: include_bytes!("../texture/mob/skeleton.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/mob/slime.png",
+        category: TextureCategory::Mobs,
+        bytes: include_bytes!("../texture/mob/slime.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/mob/spider.png",
+        category: TextureCategory::Mobs,
+        bytes: include_bytes!("../texture/mob/spider.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/mob/spider_eyes.png",
+        category: TextureCategory::Mobs,
+        bytes: include_bytes!("../texture/mob/spider_eyes.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/mob/zombie.png",
+        category: TextureCategory::Mobs,
+        bytes: include_bytes!("../texture/mob/zombie.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/misc/dial.png",
+        category: TextureCategory::Misc,
+        bytes: include_bytes!("../texture/misc/dial.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/misc/foliagecolor.png",
+        category: TextureCategory::Misc,
+        bytes: include_bytes!("../texture/misc/foliagecolor.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/misc/grasscolor.png",
+        category: TextureCategory::Misc,
+        bytes: include_bytes!("../texture/misc/grasscolor.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/misc/pumpkinblur.png",
+        category: TextureCategory::Misc,
+        bytes: include_bytes!("../texture/misc/pumpkinblur.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/misc/shadow.png",
+        category: TextureCategory::Misc,
+        bytes: include_bytes!("../texture/misc/shadow.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/misc/vignette.png",
+        category: TextureCategory::Misc,
+        bytes: include_bytes!("../texture/misc/vignette.png"),
+    },
+    EmbeddedTextureAsset {
+        path: "texture/misc/water.png",
+        category: TextureCategory::Misc,
+        bytes: include_bytes!("../texture/misc/water.png"),
+    },
 ];
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -160,9 +316,7 @@ impl TextureCatalog {
 pub fn decode_png(bytes: &[u8]) -> Result<DecodedTexture, TextureError> {
     let cursor = Cursor::new(bytes);
     let mut decoder = png::Decoder::new(cursor);
-    decoder.set_transformations(
-        png::Transformations::EXPAND | png::Transformations::STRIP_16,
-    );
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
 
     let mut reader = decoder
         .read_info()
@@ -280,10 +434,9 @@ impl TextureAtlas {
 
     /// Creates the project's block atlas using the current 16 x 16 pixel tile grid.
     pub fn embedded_blocks(catalog: &TextureCatalog) -> Result<Self, TextureError> {
-        let texture = catalog
-            .get("texture/block/blocks.png")
-            .cloned()
-            .ok_or(TextureError::MissingEmbeddedAsset("texture/block/blocks.png"))?;
+        let texture = catalog.get("texture/block/blocks.png").cloned().ok_or(
+            TextureError::MissingEmbeddedAsset("texture/block/blocks.png"),
+        )?;
 
         Self::new(texture, 16, 16)
     }
@@ -354,14 +507,24 @@ impl fmt::Display for TextureError {
             Self::Png(error) => write!(formatter, "PNG decoding failed: {error}"),
             Self::EmptyImage => write!(formatter, "PNG image has zero width or height"),
             Self::ImageTooLarge => write!(formatter, "PNG image exceeds the 16-megapixel limit"),
-            Self::InvalidBufferSize => write!(formatter, "PNG decoder returned an invalid pixel buffer"),
+            Self::InvalidBufferSize => {
+                write!(formatter, "PNG decoder returned an invalid pixel buffer")
+            }
             Self::PaletteNotExpanded => write!(formatter, "PNG palette was not expanded to RGB"),
-            Self::InvalidTileSize => write!(formatter, "texture atlas tile dimensions must be non-zero"),
+            Self::InvalidTileSize => {
+                write!(formatter, "texture atlas tile dimensions must be non-zero")
+            }
             Self::AtlasDimensionsNotDivisible => {
-                write!(formatter, "texture dimensions must be divisible by tile dimensions")
+                write!(
+                    formatter,
+                    "texture dimensions must be divisible by tile dimensions"
+                )
             }
             Self::TileIndexOutOfRange { index, count } => {
-                write!(formatter, "texture tile index {index} is outside atlas size {count}")
+                write!(
+                    formatter,
+                    "texture tile index {index} is outside atlas size {count}"
+                )
             }
             Self::MissingEmbeddedAsset(path) => {
                 write!(formatter, "embedded texture asset is missing: {path}")
