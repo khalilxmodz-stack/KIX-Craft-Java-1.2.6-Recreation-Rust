@@ -79,7 +79,10 @@ mod tests {
         world.ensure_chunk(ChunkPos::new(-1, 0));
         let position = BlockPos::new(-1, 64, 0);
 
-        assert_eq!(world.set_block(position, BlockId::STONE), Some(BlockId::AIR));
+        assert_eq!(
+            world.set_block(position, BlockId::STONE),
+            Some(BlockId::AIR)
+        );
         assert_eq!(world.get_block(position), Some(BlockId::STONE));
     }
 
