@@ -44,10 +44,22 @@ impl StoredChunk {
         level_data.insert("xPos".to_owned(), Tag::Int(position.x));
         level_data.insert("zPos".to_owned(), Tag::Int(position.z));
         level_data.insert("LastUpdate".to_owned(), Tag::Long(0));
-        level_data.insert("Data".to_owned(), Tag::ByteArray(vec![0; NIBBLE_ARRAY_LENGTH]));
-        level_data.insert("SkyLight".to_owned(), Tag::ByteArray(vec![0; NIBBLE_ARRAY_LENGTH]));
-        level_data.insert("BlockLight".to_owned(), Tag::ByteArray(vec![0; NIBBLE_ARRAY_LENGTH]));
-        level_data.insert("HeightMap".to_owned(), Tag::ByteArray(vec![0; HEIGHT_MAP_LENGTH]));
+        level_data.insert(
+            "Data".to_owned(),
+            Tag::ByteArray(vec![0; NIBBLE_ARRAY_LENGTH]),
+        );
+        level_data.insert(
+            "SkyLight".to_owned(),
+            Tag::ByteArray(vec![0; NIBBLE_ARRAY_LENGTH]),
+        );
+        level_data.insert(
+            "BlockLight".to_owned(),
+            Tag::ByteArray(vec![0; NIBBLE_ARRAY_LENGTH]),
+        );
+        level_data.insert(
+            "HeightMap".to_owned(),
+            Tag::ByteArray(vec![0; HEIGHT_MAP_LENGTH]),
+        );
         level_data.insert("TerrainPopulated".to_owned(), Tag::Byte(0));
         level_data.insert(
             "Entities".to_owned(),
@@ -113,14 +125,14 @@ impl LegacyWorldStore {
             to_base36_signed(position.z)
         );
 
-        self.root.join(x_directory).join(z_directory).join(file_name)
+        self.root
+            .join(x_directory)
+            .join(z_directory)
+            .join(file_name)
     }
 
     /// Loads a chunk if its individual compressed NBT file exists.
-    pub fn load_chunk(
-        &self,
-        position: ChunkPos,
-    ) -> Result<Option<StoredChunk>, StorageError> {
+    pub fn load_chunk(&self, position: ChunkPos) -> Result<Option<StoredChunk>, StorageError> {
         let path = self.chunk_file_path(position);
         if !path.is_file() {
             return Ok(None);
@@ -140,7 +152,11 @@ impl LegacyWorldStore {
 
         let blocks = match level_data.get("Blocks") {
             Some(Tag::ByteArray(bytes)) => bytes,
-            Some(_) => return Err(StorageError::InvalidTag("Level.Blocks must be a byte array")),
+            Some(_) => {
+                return Err(StorageError::InvalidTag(
+                    "Level.Blocks must be a byte array",
+                ))
+            }
             None => return Err(StorageError::MissingBlocksTag),
         };
 
@@ -187,29 +203,29 @@ impl LegacyWorldStore {
         let root = read_gzip_named_tag(File::open(path)?)?;
         let root_data = match root.payload {
             Tag::Compound(entries) => entries,
-            _ => return Err(StorageError::InvalidTag("level.dat root must be a compound")),
+            _ => {
+                return Err(StorageError::InvalidTag(
+                    "level.dat root must be a compound",
+                ))
+            }
         };
 
         match root_data.get("Data") {
             Some(Tag::Compound(entries)) => Ok(Some(entries.clone())),
-            Some(_) => Err(StorageError::InvalidTag("level.dat Data must be a compound")),
+            Some(_) => Err(StorageError::InvalidTag(
+                "level.dat Data must be a compound",
+            )),
             None => Err(StorageError::MissingLevelData),
         }
     }
 
     /// Saves the Data compound with the legacy level.dat_new / level.dat_old rotation.
-    pub fn save_level_data(
-        &self,
-        data: BTreeMap<String, Tag>,
-    ) -> Result<(), StorageError> {
+    pub fn save_level_data(&self, data: BTreeMap<String, Tag>) -> Result<(), StorageError> {
         fs::create_dir_all(&self.root)?;
 
         let root = NamedTag {
             name: String::new(),
-            payload: Tag::Compound(BTreeMap::from([(
-                "Data".to_owned(),
-                Tag::Compound(data),
-            )])),
+            payload: Tag::Compound(BTreeMap::from([("Data".to_owned(), Tag::Compound(data))])),
         };
 
         let current_path = self.root.join("level.dat");
@@ -303,9 +319,9 @@ fn read_gzip_named_tag<R: Read>(reader: R) -> Result<NamedTag, StorageError> {
 }
 
 fn write_gzip_tag_atomically(path: &Path, root: &NamedTag) -> Result<(), StorageError> {
-    let parent = path
-        .parent()
-        .ok_or(StorageError::InvalidTag("save path has no parent directory"))?;
+    let parent = path.parent().ok_or(StorageError::InvalidTag(
+        "save path has no parent directory",
+    ))?;
     fs::create_dir_all(parent)?;
 
     let mut temporary_path = path.to_path_buf();
@@ -397,9 +413,10 @@ mod tests {
         let mut stored = StoredChunk::new(position);
         let local = LocalBlockPos::new(4, 70, 9).expect("valid block position");
         stored.set_block(local, BlockId::STONE);
-        stored
-            .level_data
-            .insert("AuthorNote".to_owned(), Tag::String("created by KIX".to_owned()));
+        stored.level_data.insert(
+            "AuthorNote".to_owned(),
+            Tag::String("created by KIX".to_owned()),
+        );
 
         store.save_chunk(&stored).expect("chunk save succeeds");
 
