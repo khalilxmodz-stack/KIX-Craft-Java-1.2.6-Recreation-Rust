@@ -3,9 +3,9 @@
 An independent Rust project aiming to recreate gameplay and legacy world compatibility for
 **Minecraft Java Alpha v1.2.6**, with Android as the primary target.
 
-> **Current status:** Rust world/save foundation plus an Android OpenGL ES 2.0 rendering demo.
-> The Android application currently renders a generated rocky island made from a 3 x 3 chunk grid.
-> It is a graphics prototype, not yet a playable Alpha 1.2.6 recreation.
+> **Current status:** Rust-generated terrain and real Rust chunk meshes are now displayed by the
+> Android OpenGL ES 2.0 renderer through JNI. The app can stream a bounded area around the exploration
+> center. This is an early world prototype, not yet a playable Alpha 1.2.6 recreation.
 
 ## Project goals
 
@@ -32,36 +32,51 @@ An independent Rust project aiming to recreate gameplay and legacy world compati
 - CPU chunk mesher with shared-face removal, per-face texture selection, and material occlusion flags.
 - Mesh packing for renderer transfer: six f32 values per vertex (position, UV, brightness).
 - 3D camera/view/projection math, frustum extraction, AABB intersection, and loaded-world chunk filtering.
+- Deterministic, seed-based terrain generation using multi-scale value noise.
+- Generated bedrock, stone, dirt, grass, sand beaches, and simple trees.
+- Bounded world area generation and chunk enumeration for Android streaming.
+- JNI entry points for world creation, chunk listing, center movement, and packed chunk-mesh export.
 
-## Android renderer — version 0.2.0
+## Android renderer — version 0.3.0
 
 The app lives in `android/app` and uses Android Java plus OpenGL ES 2.0.
 
-### Rendering
+### Rust world and JNI
 
-- Loads the project's `blocks.png` atlas from APK assets and uploads it as a GPU texture.
-- Builds a small deterministic rocky-island demo over a 3 x 3 grid of 16 x 16 chunks.
-- Builds chunk-local CPU meshes and removes hidden side faces between neighbouring terrain columns.
-- Uploads each chunk mesh to its own GPU vertex buffer object (VBO).
-- Draws the island using a perspective camera, depth testing, texture atlas UVs, and simple face brightness.
-- Uses a clip-space frustum test to skip chunk draw calls when a chunk's world-space bounds are outside the camera view.
-- Enables alpha blending for atlas pixels with transparency.
-- Recreates shaders, texture objects, and VBOs when the GL surface/context is recreated.
+- Android loads `libkixcraft_core.so` at startup.
+- Native Rust code creates the initial 5 x 5 area (25 chunks) around the world center.
+- Java requests chunk coordinate pairs from Rust and obtains each chunk's packed mesh through JNI.
+- Rust mesh positions are converted to absolute world coordinates before transfer.
+- Android uploads each Rust-generated chunk mesh into a GPU vertex buffer object (VBO).
+- Moving the exploration center asks Rust to generate new chunks and discard chunks outside the active radius.
+- Android reuses VBOs for chunks that remain loaded and deletes buffers for chunks that leave the active area.
+- Both `armeabi-v7a` (32-bit) and `arm64-v8a` native libraries are packaged into the APK.
 
-### Controls
+### Rendering and controls
 
-| Input | Action |
-|---|---|
-| Drag with one finger | Orbit the camera around the island |
-| Pinch with two fingers | Zoom in and out |
-| Double tap | Reset camera angle and zoom |
+- Loads `blocks.png` from APK assets and uploads it as a GPU texture.
+- Draws the Rust-generated terrain with a perspective camera, depth testing, atlas UVs, and face brightness.
+- Uses chunk AABB frustum tests to skip draw calls outside the current view.
+- Supports one-finger camera orbit, two-finger zoom, and double-tap camera reset.
+- An on-screen directional pad moves the world center one chunk (16 blocks) per press and streams the new area.
+- Recreates GL resources when Android recreates the GL context.
 
-The renderer is deliberately kept on OpenGL ES 2.0 for broad device support. The demo currently uses
-provisional atlas cells 0 and 1, not a verified block-ID-to-texture table.
+The first generator uses deterministic noise, not the original Alpha 1.2.6 world-generation algorithm.
+The currently mapped atlas indices are provisional; they need to be checked against the project's
+redrawn atlas. The world is held in memory and is not yet connected to the legacy save/load UI.
+
+## World-generation details
+
+The first Rust generator samples absolute world coordinates so neighbouring chunks get continuous
+surface heights regardless of generation order. It combines broad, medium, and small value-noise
+layers, clamps the terrain height, builds legacy block layers, and places deterministic simple trees.
+
+This is a foundation for exploration and streaming. It is not claimed to reproduce Alpha terrain
+biomes, caves, ores, water levels, structures, or exact random-number sequences.
 
 ## Build
 
-### Rust core
+### Rust core checks
 
 ~~~sh
 cargo fmt --all -- --check
@@ -69,9 +84,20 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 ~~~
 
+### Android Rust libraries
+
+Requirements: JDK 17, Android SDK, Android NDK 27.2.12479018, Rust stable, and cargo-ndk.
+
+~~~sh
+cargo install cargo-ndk --locked
+cargo ndk -t armeabi-v7a -t arm64-v8a -o android/app/src/main/jniLibs build --release
+~~~
+
+Set `ANDROID_NDK_HOME` to your installed NDK directory before running cargo-ndk.
+
 ### Android debug APK
 
-Requirements: JDK 17, Android SDK platform 35, build-tools 35.0.0, and Gradle 8.9.
+Requirements: Android SDK platform 35, build-tools 35.0.0, and Gradle 8.9.
 
 ~~~sh
 cd android
@@ -82,17 +108,19 @@ Output:
 
 `android/app/build/outputs/apk/debug/app-debug.apk`
 
-GitHub Actions builds the APK and uploads the `kix-craft-android-debug` artifact.
+GitHub Actions builds the two Rust Android shared libraries, packages them into the APK, and uploads
+the `kix-craft-android-debug` artifact.
 
 ## Current limitations and next steps
 
-- The island terrain is generated in the Java renderer; it is not yet loaded from the Rust `World` or a real Alpha save.
-- JNI integration between Android and the Rust `World`/`ChunkMesh` APIs is still pending.
-- The current atlas tile indices are provisional; every legacy block ID and face still needs a verified mapping.
-- GPU culling currently skips whole chunk bounds, not individual blocks or mesh sections.
-- Dynamic mesh rebuilds, GPU buffer deletion for replaced chunks, and batched draw calls are not implemented yet.
-- Real Alpha world generation, height maps, lighting, plants/torches/fluids, player movement/collision, inventory, entities, sound, and gameplay parity remain future work.
-- The APK is a rendering prototype and should not be described as a completed game.
+- The generator is an independent procedural prototype; exact Alpha terrain generation and biome parity remain pending.
+- The in-memory JNI world is not yet connected to the legacy Alpha chunk and level.dat save/load path.
+- The directional pad moves the exploration center; there is no player entity, movement physics, or collision yet.
+- Atlas mappings for block IDs are provisional and need verification for every supported block face.
+- Chunk-edge faces are still retained by the current CPU mesher; neighbour-aware seam removal is pending.
+- GPU frustum culling operates on whole chunk bounds, not individual blocks or mesh sections.
+- Water/lava surfaces, lighting propagation, caves, ores, plants, inventory, entities, sound, and gameplay parity remain future work.
+- The APK is an early world prototype, not a completed or Alpha-compatible game.
 
 ## Texture assets and authorship
 
