@@ -1,4 +1,5 @@
 //! JNI bridge between Android OpenGL and the persistent Rust world.
+//! Streaming preparations run on a background caller and publish only validated world snapshots.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
