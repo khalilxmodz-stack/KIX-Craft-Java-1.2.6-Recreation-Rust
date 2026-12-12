@@ -9,7 +9,7 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "texture/block/blocks.png"
-      - "texture/mob/char.png"
+      - "texture/mob/*.png"
       - ".github/workflows/android-apk.yml"
   pull_request:
     paths:
@@ -35,8 +35,7 @@ jobs:
       - name: Stage classic player and Alpha mob textures
         run: |
           mkdir -p android/app/src/main/assets
-          cp texture/mob/char.png android/app/src/main/assets/char.png
-          cp texture/mob/alpha_mobs.png android/app/src/main/assets/alpha_mobs.png
+          cp texture/mob/*.png android/app/src/main/assets/
           cp texture/gui/gui.png android/app/src/main/assets/gui.png
           cp texture/gui/inventory.png android/app/src/main/assets/inventory.png
 
