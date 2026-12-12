@@ -418,7 +418,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         RuntimeException failure = lightingRefreshFailure;
         lightingRefreshFailure = null;
         if (failure != null) {
-            android.util.Log.e("KIX-Craft", "Background lighting refresh failed", failure);
+            android.util.Log.e("RMC", "Background lighting refresh failed", failure);
         } else if (positions.length % 2 == 0) {
             for (int index = 0; index < positions.length; index += 2) {
                 long key = chunkKey(positions[index], positions[index + 1]);
@@ -1249,13 +1249,13 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         streamInFlight = false;
 
         if (result.failure != null) {
-            android.util.Log.e("KIX-Craft", "Background world streaming failed", result.failure);
+            android.util.Log.e("RMC", "Background world streaming failed", result.failure);
             nextStreamRetryNanos = System.nanoTime() + 1_000_000_000L;
             return;
         }
         int[] packed = result.positions;
         if (packed == null || packed.length < 2 || (packed.length - 2) % 2 != 0) {
-            android.util.Log.e("KIX-Craft", "Rust returned an invalid streamed chunk list");
+            android.util.Log.e("RMC", "Rust returned an invalid streamed chunk list");
             nextStreamRetryNanos = System.nanoTime() + 1_000_000_000L;
             return;
         }
@@ -1905,7 +1905,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
             return;
         }
         if (result.failure != null) {
-            android.util.Log.e("KIX-Craft", "Chunk mesh build failed", result.failure);
+            android.util.Log.e("RMC", "Chunk mesh build failed", result.failure);
             return;
         }
 
@@ -1924,7 +1924,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
             return;
         }
         if (vertices.length % FLOATS_PER_VERTEX != 0) {
-            android.util.Log.e("KIX-Craft", "Rust returned a malformed chunk mesh");
+            android.util.Log.e("RMC", "Rust returned a malformed chunk mesh");
             return;
         }
 
