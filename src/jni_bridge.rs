@@ -915,7 +915,13 @@ mod player_tag_tests {
             ),
             65
         );
-        assert!(!map.has_mapping(crate::block::BlockId::SLAB));
+        assert!(map.has_mapping(crate::block::BlockId::SLAB));
+        assert_eq!(
+            map.tile_for(crate::block::BlockId::SLAB, crate::mesh::BlockFace::Top),
+            6
+        );
+        assert!(map.has_mapping(crate::block::BlockId::OAK_STAIRS));
+        assert!(map.has_mapping(crate::block::BlockId::DANDELION));
     }
 
     #[test]
