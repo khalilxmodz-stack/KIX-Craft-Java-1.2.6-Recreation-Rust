@@ -8,8 +8,8 @@ use std::fmt;
 
 use crate::block::{BlockAabb, BlockId};
 use crate::chunk::Chunk;
-use crate::coordinates::{ChunkPos, LocalBlockPos};
-use crate::lighting::ChunkLighting;
+use crate::coordinates::{BlockPos, ChunkPos, LocalBlockPos};
+use crate::lighting::LightingMap;
 use crate::texture::{TextureAtlas, TextureError, TextureRegion};
 use crate::{CHUNK_SIZE, WORLD_HEIGHT};
 
@@ -305,11 +305,11 @@ pub fn build_chunk_mesh_with_lighting(
     chunk: &Chunk,
     atlas: &TextureAtlas,
     texture_map: &BlockTextureMap,
-    lighting: Option<&ChunkLighting>,
+    lighting: Option<&LightingMap>,
 ) -> Result<ChunkMesh, MeshError> {
     let mut mesh = ChunkMesh {
         chunk_position: Some(chunk_position),
-        vertices: Vec::new(),
+        vertices: Vec::with_capacity(16_384),
         visible_faces: 0,
     };
 
@@ -325,36 +325,46 @@ pub fn build_chunk_mesh_with_lighting(
                 }
 
                 let metadata = chunk.get_metadata(local);
-                let light_level = lighting
-                    .map(|light| light.sky_at(local).max(light.block_at(local)))
-                    .unwrap_or(15);
+                let world_position = BlockPos::new(
+                    chunk_position.x * CHUNK_SIZE as i32 + x,
+                    y,
+                    chunk_position.z * CHUNK_SIZE as i32 + z,
+                );
 
                 if is_crossed_plant(block) {
                     let tile = texture_map.tile_for_metadata(block, BlockFace::Top, metadata);
                     let region = atlas.tile_uv(tile)?;
+                    let light_level = sample_light(lighting, world_position);
                     append_crossed_plant(&mut mesh, x, y, z, region, light_level);
                     mesh.visible_faces += 4;
                     continue;
                 }
 
-                let boxes = render_boxes(block, metadata);
-                let is_full_cube = boxes.len() == 1
-                    && boxes[0].min == [0.0, 0.0, 0.0]
-                    && boxes[0].max == [1.0, 1.0, 1.0];
-                if is_full_cube || block.is_fluid() {
+                // Most terrain blocks are full cubes. Avoid allocating a Vec of collision
+                // boxes for every stone/dirt/log block during chunk meshing.
+                if block.is_fluid() || is_fast_full_cube(block) {
                     for face in BlockFace::ALL {
                         if is_face_visible(chunk, texture_map, x, y, z, block, face) {
                             let tile = texture_map.tile_for_metadata(block, face, metadata);
                             let region = atlas.tile_uv(tile)?;
+                            let light_level = sample_light(
+                                lighting,
+                                offset_block_position(world_position, face),
+                            );
                             append_face(&mut mesh, x, y, z, face, region, light_level);
                             mesh.visible_faces += 1;
                         }
                     }
                 } else {
+                    let boxes = render_boxes(block, metadata);
                     for shape in boxes {
                         for face in BlockFace::ALL {
                             let tile = texture_map.tile_for_metadata(block, face, metadata);
                             let region = atlas.tile_uv(tile)?;
+                            let light_level = sample_light(
+                                lighting,
+                                offset_block_position(world_position, face),
+                            );
                             append_aabb_face(&mut mesh, x, y, z, face, shape, region, light_level);
                             mesh.visible_faces += 1;
                         }
@@ -365,6 +375,50 @@ pub fn build_chunk_mesh_with_lighting(
     }
 
     Ok(mesh)
+}
+
+fn offset_block_position(position: BlockPos, face: BlockFace) -> BlockPos {
+    let [dx, dy, dz] = face.offset();
+    BlockPos::new(position.x + dx, position.y + dy, position.z + dz)
+}
+
+fn sample_light(lighting: Option<&LightingMap>, position: BlockPos) -> u8 {
+    let Some(lighting) = lighting else {
+        return 15;
+    };
+    let Some(local) = position.local_pos() else {
+        return 15;
+    };
+    lighting
+        .get(&position.chunk_pos())
+        .map(|chunk| chunk.sky_at(local).max(chunk.block_at(local)))
+        // The adjacent chunk can be outside the loaded render window. Keep the exposed
+        // boundary lit instead of making the outermost rendered walls pure black.
+        .unwrap_or(15)
+}
+
+fn is_fast_full_cube(block: BlockId) -> bool {
+    block.is_solid_for_player()
+        && !matches!(
+            block,
+            BlockId::TORCH
+                | BlockId::REDSTONE_TORCH_OFF
+                | BlockId::REDSTONE_TORCH_ON
+                | BlockId::LADDER
+                | BlockId::RAIL
+                | BlockId::FENCE
+                | BlockId::OAK_STAIRS
+                | BlockId::COBBLESTONE_STAIRS
+                | BlockId::SLAB
+                | BlockId::FARMLAND
+                | BlockId::STONE_PRESSURE_PLATE
+                | BlockId::WOODEN_PRESSURE_PLATE
+                | BlockId::WOODEN_DOOR
+                | BlockId::IRON_DOOR
+                | BlockId::SNOW_LAYER
+                | BlockId::CACTUS
+                | BlockId::SOUL_SAND
+        )
 }
 
 impl BlockFace {
@@ -638,6 +692,40 @@ mod tests {
 
         assert_eq!(mesh.visible_faces, 6);
         assert_eq!(mesh.vertex_count(), 36);
+    }
+
+    #[test]
+    fn opaque_block_faces_use_light_from_the_exposed_neighbour() {
+        use super::build_chunk_mesh_with_lighting;
+        use crate::lighting::propagate_lighting;
+        use crate::world::World;
+
+        let position = ChunkPos::new(0, 0);
+        let mut chunk = Chunk::new(position);
+        let stone_position = LocalBlockPos::new(4, 40, 4).expect("valid local coordinate");
+        chunk.set_block(stone_position, BlockId::STONE);
+
+        let mut world = World::new();
+        world.insert_chunk(chunk);
+        let lighting = propagate_lighting(&world);
+        let textures = BlockTextureMap::new(0);
+        let mesh = build_chunk_mesh_with_lighting(
+            position,
+            world.get_chunk(position).expect("chunk remains loaded"),
+            &block_atlas(),
+            &{
+                let mut map = textures;
+                map.set(BlockId::STONE, 1);
+                map
+            },
+            Some(&lighting),
+        )
+        .expect("lit stone mesh builds");
+
+        // Face order is Top, Bottom, East, West, South, North. The stone itself has
+        // zero sky light, while the air cell immediately east of it has full daylight.
+        assert_eq!(mesh.vertices[0].shade, 255);
+        assert_eq!(mesh.vertices[12].shade, 204);
     }
 
     #[test]
