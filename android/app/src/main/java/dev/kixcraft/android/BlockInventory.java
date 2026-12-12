@@ -388,6 +388,11 @@ final class BlockInventory {
             cell.setContentDescription("Empty slot");
         } else {
             icon.setImageBitmap(iconForTile(item.tile));
+            if (item.blockId == 18) {
+                icon.setColorFilter(0xFF87D769, PorterDuff.Mode.MULTIPLY);
+            } else {
+                icon.clearColorFilter();
+            }
             count.setText(item.count > 1 ? Integer.toString(item.count) : "");
             cell.setContentDescription(item.name + " x" + item.count);
         }
