@@ -19,6 +19,8 @@ pub struct MeshVertex {
     pub normal: [i8; 3],
     pub uv: [f32; 2],
     pub shade: u8,
+    /// Per-block color multiplier used for Alpha biome-tinted foliage and grass.
+    pub tint: [u8; 3],
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -41,10 +43,10 @@ impl ChunkMesh {
 
     /// Packs positions, UVs, and precomputed face brightness for a renderer vertex buffer.
     ///
-    /// Each vertex is six f32 values: x, y, z, u, v, brightness.
+    /// Each vertex is nine f32 values: position, UV, brightness, and RGB tint.
     #[must_use]
     pub fn to_interleaved_f32(&self) -> Vec<f32> {
-        let mut output = Vec::with_capacity(self.vertices.len() * 6);
+        let mut output = Vec::with_capacity(self.vertices.len() * 9);
         for vertex in &self.vertices {
             output.extend_from_slice(&[
                 vertex.position[0],
@@ -53,6 +55,9 @@ impl ChunkMesh {
                 vertex.uv[0],
                 vertex.uv[1],
                 f32::from(vertex.shade) / 255.0,
+                f32::from(vertex.tint[0]) / 255.0,
+                f32::from(vertex.tint[1]) / 255.0,
+                f32::from(vertex.tint[2]) / 255.0,
             ]);
         }
         output
@@ -335,7 +340,9 @@ pub fn build_chunk_mesh_with_lighting(
                     let tile = texture_map.tile_for_metadata(block, BlockFace::Top, metadata);
                     let region = atlas.tile_uv(tile)?;
                     let light_level = sample_light(lighting, world_position);
-                    append_crossed_plant(&mut mesh, x, y, z, region, light_level);
+                    append_crossed_plant(
+                        &mut mesh, x, y, z, region, light_level, [255, 255, 255],
+                    );
                     mesh.visible_faces += 4;
                     continue;
                 }
@@ -349,7 +356,10 @@ pub fn build_chunk_mesh_with_lighting(
                             let region = atlas.tile_uv(tile)?;
                             let light_level =
                                 sample_light(lighting, offset_block_position(world_position, face));
-                            append_face(&mut mesh, x, y, z, face, region, light_level);
+                            append_face(
+                                &mut mesh, x, y, z, face, region, light_level,
+                                block_tint(block, face),
+                            );
                             mesh.visible_faces += 1;
                         }
                     }
@@ -361,7 +371,10 @@ pub fn build_chunk_mesh_with_lighting(
                             let region = atlas.tile_uv(tile)?;
                             let light_level =
                                 sample_light(lighting, offset_block_position(world_position, face));
-                            append_aabb_face(&mut mesh, x, y, z, face, shape, region, light_level);
+                            append_aabb_face(
+                                &mut mesh, x, y, z, face, shape, region, light_level,
+                                block_tint(block, face),
+                            );
                             mesh.visible_faces += 1;
                         }
                     }
@@ -391,6 +404,18 @@ fn sample_light(lighting: Option<&LightingMap>, position: BlockPos) -> u8 {
         // The adjacent chunk can be outside the loaded render window. Keep the exposed
         // boundary lit instead of making the outermost rendered walls pure black.
         .unwrap_or(15)
+}
+
+/// The original Alpha terrain atlas stores these two textures as grayscale masks;
+/// Minecraft multiplies them by biome colors. Use a vivid temperate-green fallback tint.
+fn block_tint(block: BlockId, face: BlockFace) -> [u8; 3] {
+    if block == BlockId::GRASS && face == BlockFace::Top {
+        [150, 225, 85]
+    } else if block == BlockId::LEAVES {
+        [135, 215, 105]
+    } else {
+        [255, 255, 255]
+    }
 }
 
 fn is_fast_full_cube(block: BlockId) -> bool {
@@ -501,6 +526,7 @@ fn append_face(
     face: BlockFace,
     region: TextureRegion,
     light_level: u8,
+    tint: [u8; 3],
 ) {
     append_face_bounds(
         mesh,
@@ -509,6 +535,7 @@ fn append_face(
         [x as f32 + 1.0, y as f32 + 1.0, z as f32 + 1.0],
         region,
         light_level,
+        tint,
     );
 }
 
@@ -522,6 +549,7 @@ fn append_aabb_face(
     shape: BlockAabb,
     region: TextureRegion,
     light_level: u8,
+    tint: [u8; 3],
 ) {
     let min = [
         x as f32 + shape.min[0] as f32,
@@ -533,7 +561,7 @@ fn append_aabb_face(
         y as f32 + shape.max[1] as f32,
         z as f32 + shape.max[2] as f32,
     ];
-    append_face_bounds(mesh, face, min, max, region, light_level);
+    append_face_bounds(mesh, face, min, max, region, light_level, tint);
 }
 
 fn append_face_bounds(
@@ -543,6 +571,7 @@ fn append_face_bounds(
     max: [f32; 3],
     region: TextureRegion,
     light_level: u8,
+    tint: [u8; 3],
 ) {
     let corners = face.corners(min, max);
     let uv = [
@@ -552,7 +581,7 @@ fn append_face_bounds(
         [region.u_max, region.v_min],
     ];
     let shade = ((u16::from(face.shade()) * u16::from(light_level)) / 15) as u8;
-    append_quad(mesh, corners, face.normal(), shade, uv, false);
+    append_quad(mesh, corners, face.normal(), shade, tint, uv, false);
 }
 
 fn append_quad(
@@ -560,6 +589,7 @@ fn append_quad(
     corners: [[f32; 3]; 4],
     normal: [i8; 3],
     shade: u8,
+    tint: [u8; 3],
     uv: [[f32; 2]; 4],
     reverse: bool,
 ) {
@@ -574,6 +604,7 @@ fn append_quad(
             normal,
             uv: uv[corner_index],
             shade,
+            tint,
         });
     }
 }
@@ -635,6 +666,7 @@ fn append_crossed_plant(
     z: i32,
     region: TextureRegion,
     light_level: u8,
+    tint: [u8; 3],
 ) {
     let x0 = x as f32 + 0.12;
     let x1 = x as f32 + 0.88;
@@ -654,8 +686,8 @@ fn append_crossed_plant(
     ];
     let shade = ((230_u16 * u16::from(light_level)) / 15) as u8;
     for plane in planes {
-        append_quad(mesh, plane, [0, 0, 0], shade, uv, false);
-        append_quad(mesh, plane, [0, 0, 0], shade, uv, true);
+        append_quad(mesh, plane, [0, 0, 0], shade, tint, uv, false);
+        append_quad(mesh, plane, [0, 0, 0], shade, tint, uv, true);
     }
 }
 
@@ -670,6 +702,16 @@ mod tests {
     fn block_atlas() -> TextureAtlas {
         let catalog = TextureCatalog::load_embedded().expect("textures load");
         TextureAtlas::embedded_blocks(&catalog).expect("block atlas loads")
+    }
+
+    #[test]
+    fn grayscale_grass_and_leaf_atlas_tiles_receive_green_biome_tint() {
+        use super::block_tint;
+
+        assert_eq!(block_tint(BlockId::GRASS, BlockFace::Top), [150, 225, 85]);
+        assert_eq!(block_tint(BlockId::GRASS, BlockFace::North), [255, 255, 255]);
+        assert_eq!(block_tint(BlockId::LEAVES, BlockFace::North), [135, 215, 105]);
+        assert_eq!(block_tint(BlockId::STONE, BlockFace::Top), [255, 255, 255]);
     }
 
     #[test]
