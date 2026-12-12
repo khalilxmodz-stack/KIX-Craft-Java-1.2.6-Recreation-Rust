@@ -997,11 +997,9 @@ fn queue_fluid_neighbourhood(session: &mut WorldSession, position: BlockPos) {
                 if !(0..WORLD_HEIGHT as i32).contains(&y) {
                     continue;
                 }
-                session.fluid_queue.insert((
-                    position.x + dx,
-                    y,
-                    position.z + dz,
-                ));
+                session
+                    .fluid_queue
+                    .insert((position.x + dx, y, position.z + dz));
             }
         }
     }
@@ -1014,7 +1012,11 @@ fn seed_nearby_water(session: &mut WorldSession) {
         for z in (center_z - 8)..=(center_z + 8) {
             for y in 0..WORLD_HEIGHT as i32 {
                 let position = BlockPos::new(x, y, z);
-                if session.world.get_block(position).is_some_and(BlockId::is_water) {
+                if session
+                    .world
+                    .get_block(position)
+                    .is_some_and(BlockId::is_water)
+                {
                     queue_fluid_neighbourhood(session, position);
                 }
             }
@@ -1024,7 +1026,10 @@ fn seed_nearby_water(session: &mut WorldSession) {
 
 fn water_can_flow_into(block: BlockId) -> bool {
     block.is_air()
-        || matches!(block.raw(), 6 | 37..=40 | 50 | 51 | 55 | 59 | 63 | 65 | 68 | 69 | 75 | 76 | 77 | 78 | 83)
+        || matches!(
+            block.raw(),
+            6 | 37..=40 | 50 | 51 | 55 | 59 | 63 | 65 | 68 | 69 | 75 | 76 | 77 | 78 | 83
+        )
 }
 
 fn set_flowing_water(
@@ -1039,7 +1044,11 @@ fn set_flowing_water(
     if !water_can_flow_into(current) && !current.is_water() {
         return false;
     }
-    let desired = if metadata >= 8 { metadata.min(15) } else { metadata.min(7) };
+    let desired = if metadata >= 8 {
+        metadata.min(15)
+    } else {
+        metadata.min(7)
+    };
     let previous_metadata = session.world.get_metadata(position).unwrap_or(0);
     if current == BlockId::WATER_STILL && previous_metadata == 0 {
         return false;
@@ -1106,7 +1115,11 @@ fn flow_water_at(session: &mut WorldSession, position: BlockPos, changed: &mut V
     let below_block = session.world.get_block(below);
     let can_fall = below.y >= 0 && below_block.is_some_and(water_can_flow_into);
     if can_fall {
-        let falling_level = if metadata >= 8 { metadata } else { metadata + 8 };
+        let falling_level = if metadata >= 8 {
+            metadata
+        } else {
+            metadata + 8
+        };
         let _ = set_flowing_water(session, below, falling_level, changed);
         return;
     }
@@ -1118,11 +1131,19 @@ fn flow_water_at(session: &mut WorldSession, position: BlockPos, changed: &mut V
         BlockPos::new(position.x, position.y, position.z - 1),
         BlockPos::new(position.x, position.y, position.z + 1),
     ] {
-        if !session.world.get_block(neighbour).is_some_and(BlockId::is_water) {
+        if !session
+            .world
+            .get_block(neighbour)
+            .is_some_and(BlockId::is_water)
+        {
             continue;
         }
         let neighbour_level = session.world.get_metadata(neighbour).unwrap_or(0);
-        let level = if neighbour_level >= 8 { 0 } else { neighbour_level & 7 };
+        let level = if neighbour_level >= 8 {
+            0
+        } else {
+            neighbour_level & 7
+        };
         best_horizontal = Some(best_horizontal.map_or(level, |best| best.min(level)));
     }
     let above = BlockPos::new(position.x, position.y + 1, position.z);
@@ -1132,7 +1153,11 @@ fn flow_water_at(session: &mut WorldSession, position: BlockPos, changed: &mut V
         .filter(|above_block| above_block.is_water())
         .map(|_| {
             let above_metadata = session.world.get_metadata(above).unwrap_or(0);
-            if above_metadata >= 8 { above_metadata } else { above_metadata + 8 }
+            if above_metadata >= 8 {
+                above_metadata
+            } else {
+                above_metadata + 8
+            }
         });
 
     if let Some(falling) = from_above {
@@ -1167,7 +1192,11 @@ fn flow_water_at(session: &mut WorldSession, position: BlockPos, changed: &mut V
     let current_level = if block == BlockId::WATER_STILL {
         0
     } else if let Some(falling) = from_above {
-        if falling >= 8 { 1 } else { (falling & 7).saturating_add(1) }
+        if falling >= 8 {
+            1
+        } else {
+            (falling & 7).saturating_add(1)
+        }
     } else {
         best_horizontal.unwrap_or(metadata & 7).saturating_add(1)
     };
