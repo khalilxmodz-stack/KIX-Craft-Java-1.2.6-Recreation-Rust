@@ -16,6 +16,7 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 import android.widget.SeekBar;
 
 import java.io.File;
@@ -29,6 +30,7 @@ public final class MainActivity extends Activity {
     private GestureDetector gestureDetector;
     private TextView fpsView;
     private BlockInventory inventory;
+    private HealthHudView healthHudView;
     private ToneGenerator uiTone;
     private int volumePercent = 70;
     private int renderDistanceRadius = 2;
@@ -128,6 +130,13 @@ public final class MainActivity extends Activity {
         root.addView(fpsView, fpsParams);
         renderer.setFpsView(fpsView);
 
+        healthHudView = new HealthHudView(this);
+        FrameLayout.LayoutParams healthParams = new FrameLayout.LayoutParams(
+                dp(190), dp(22), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        healthParams.setMargins(dp(4), dp(4), dp(4), dp(66));
+        root.addView(healthHudView, healthParams);
+        renderer.setHealthHudView(healthHudView);
+
         TextView crosshair = new TextView(this);
         crosshair.setText("+");
         crosshair.setTextColor(0xDDFFFFFF);
@@ -152,6 +161,7 @@ public final class MainActivity extends Activity {
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.VERTICAL);
         actions.setGravity(Gravity.CENTER);
+        actions.addView(createActionButton("OPEN", this::openTargetedChest));
         actions.addView(createActionButton("BREAK",
                 () -> glSurfaceView.queueEvent(() -> renderer.breakTargetedBlock())));
         actions.addView(createActionButton("PLACE", this::placeSelectedBlock));
@@ -380,6 +390,7 @@ public final class MainActivity extends Activity {
         glSurfaceView = null;
         renderer = null;
         fpsView = null;
+        healthHudView = null;
         inventory = null;
         gameActive = false;
         saveOptions();
@@ -388,13 +399,31 @@ public final class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (gameActive) {
+        if (inventory != null && inventory.isChestOpen()) {
+            inventory.closeChest();
+        } else if (gameActive) {
             closeGameToMenu();
         } else if (settingsOpen) {
             showMainMenu();
         } else {
             super.onBackPressed();
         }
+    }
+
+    private void openTargetedChest() {
+        if (glSurfaceView == null || inventory == null) {
+            return;
+        }
+        glSurfaceView.queueEvent(() -> {
+            int[] target = NativeWorld.nativeGetTargetedBlockInfo();
+            runOnUiThread(() -> {
+                if (target != null && target.length >= 4 && target[0] == 54) {
+                    inventory.openChest(target[1], target[2], target[3]);
+                } else {
+                    Toast.makeText(this, "Look at a chest to open it", Toast.LENGTH_SHORT).show();
+                }
+            });
+        });
     }
 
     private void placeSelectedBlock() {
