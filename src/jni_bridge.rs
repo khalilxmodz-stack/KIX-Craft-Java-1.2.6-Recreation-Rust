@@ -1078,7 +1078,6 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativePlaceBlock(
     make_int_array(&mut env, &dirty_chunks)
 }
 
-
 #[no_mangle]
 pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeRecalculateLighting(
     mut env: JNIEnv<'_>,
@@ -1156,10 +1155,8 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeGetDropCollis
         };
         let metadata = session.world.get_metadata(position).unwrap_or(0);
         for shape in block.collision_boxes(metadata) {
-            let overlaps_x = local_x + 0.125 > shape.min[0]
-                && local_x - 0.125 < shape.max[0];
-            let overlaps_z = local_z + 0.125 > shape.min[2]
-                && local_z - 0.125 < shape.max[2];
+            let overlaps_x = local_x + 0.125 > shape.min[0] && local_x - 0.125 < shape.max[0];
+            let overlaps_z = local_z + 0.125 > shape.min[2] && local_z - 0.125 < shape.max[2];
             if !overlaps_x || !overlaps_z {
                 continue;
             }
