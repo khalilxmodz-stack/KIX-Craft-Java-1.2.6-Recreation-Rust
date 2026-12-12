@@ -809,6 +809,17 @@ mod player_tag_tests {
     }
 
     #[test]
+    fn spawn_search_uses_the_cached_alpha_chunk_height_map() {
+        let generator = WorldGenerator::new(314159);
+        let spawn = super::find_spawn(&generator);
+        assert_eq!(
+            generator.terrain_height(i64::from(spawn.x), i64::from(spawn.z)) + 1,
+            spawn.y
+        );
+        assert!(spawn.y > 66 && spawn.y < crate::WORLD_HEIGHT as i32 - 2);
+    }
+
+    #[test]
     fn updating_player_position_preserves_unimplemented_legacy_fields() {
         let mut previous = BTreeMap::new();
         previous.insert("Inventory".to_owned(), Tag::ByteArray(vec![1, 2, 3]));
