@@ -243,11 +243,13 @@ public final class MainActivity extends Activity {
             @Override public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
                 volumePercent = value;
                 volumeLabel.setText("Volume: " + value + "%");
-                if (uiTone != null) uiTone.setVolume(value);
                 if (fromUser) playUiSound();
             }
             @Override public void onStartTrackingTouch(SeekBar bar) { }
-            @Override public void onStopTrackingTouch(SeekBar bar) { saveOptions(); }
+            @Override public void onStopTrackingTouch(SeekBar bar) {
+                refreshUiTone();
+                saveOptions();
+            }
         });
 
         int sensitivityPercent = Math.round(lookSensitivity * 100.0f);
@@ -350,6 +352,16 @@ public final class MainActivity extends Activity {
     private void playUiSound() {
         if (uiTone != null && volumePercent > 0) {
             uiTone.startTone(ToneGenerator.TONE_PROP_BEEP, 55);
+        }
+    }
+
+    private void refreshUiTone() {
+        if (uiTone != null) {
+            uiTone.release();
+            uiTone = null;
+        }
+        if (volumePercent > 0) {
+            uiTone = new ToneGenerator(AudioManager.STREAM_MUSIC, volumePercent);
         }
     }
 
