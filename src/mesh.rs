@@ -340,9 +340,7 @@ pub fn build_chunk_mesh_with_lighting(
                     let tile = texture_map.tile_for_metadata(block, BlockFace::Top, metadata);
                     let region = atlas.tile_uv(tile)?;
                     let light_level = sample_light(lighting, world_position);
-                    append_crossed_plant(
-                        &mut mesh, x, y, z, region, light_level, [255, 255, 255],
-                    );
+                    append_crossed_plant(&mut mesh, x, y, z, region, light_level, [255, 255, 255]);
                     mesh.visible_faces += 4;
                     continue;
                 }
@@ -357,7 +355,13 @@ pub fn build_chunk_mesh_with_lighting(
                             let light_level =
                                 sample_light(lighting, offset_block_position(world_position, face));
                             append_face(
-                                &mut mesh, x, y, z, face, region, light_level,
+                                &mut mesh,
+                                x,
+                                y,
+                                z,
+                                face,
+                                region,
+                                light_level,
                                 block_tint(block, face),
                             );
                             mesh.visible_faces += 1;
@@ -372,7 +376,14 @@ pub fn build_chunk_mesh_with_lighting(
                             let light_level =
                                 sample_light(lighting, offset_block_position(world_position, face));
                             append_aabb_face(
-                                &mut mesh, x, y, z, face, shape, region, light_level,
+                                &mut mesh,
+                                x,
+                                y,
+                                z,
+                                face,
+                                shape,
+                                region,
+                                light_level,
                                 block_tint(block, face),
                             );
                             mesh.visible_faces += 1;
@@ -709,8 +720,14 @@ mod tests {
         use super::block_tint;
 
         assert_eq!(block_tint(BlockId::GRASS, BlockFace::Top), [150, 225, 85]);
-        assert_eq!(block_tint(BlockId::GRASS, BlockFace::North), [255, 255, 255]);
-        assert_eq!(block_tint(BlockId::LEAVES, BlockFace::North), [135, 215, 105]);
+        assert_eq!(
+            block_tint(BlockId::GRASS, BlockFace::North),
+            [255, 255, 255]
+        );
+        assert_eq!(
+            block_tint(BlockId::LEAVES, BlockFace::North),
+            [135, 215, 105]
+        );
         assert_eq!(block_tint(BlockId::STONE, BlockFace::Top), [255, 255, 255]);
     }
 
