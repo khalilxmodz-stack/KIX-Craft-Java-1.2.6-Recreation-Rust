@@ -21,6 +21,12 @@ final class NativeWorld {
 
     static native float[] nativeBuildChunkMesh(int chunkX, int chunkZ);
 
+    /** Recalculates lighting and returns all loaded chunk coordinates for refresh. */
+    static native int[] nativeRecalculateLighting();
+
+    /** Returns the support surface under a dropped block item, or -1 when absent. */
+    static native float nativeGetDropCollisionTop(float x, float y, float z);
+
     /** State order: x, feetY, z, yaw, pitch, onGround, motionX, motionY, motionZ. */
     static native float[] nativeGetPlayerState();
 

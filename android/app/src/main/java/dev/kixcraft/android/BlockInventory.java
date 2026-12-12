@@ -206,6 +206,50 @@ final class BlockInventory {
         return item != null && item.count > 0 ? item.blockId : 0;
     }
 
+    int selectedTextureTile() {
+        Item item = slots[selectedHotbarSlot];
+        return item != null && item.count > 0 ? item.tile : 0;
+    }
+
+    boolean addItem(int blockId, int tile, int amount) {
+        if (amount <= 0 || blockId <= 0) {
+            return false;
+        }
+        Item template = null;
+        for (Item item : slots) {
+            if (item != null && item.blockId == blockId && item.tile == tile) {
+                template = item;
+                break;
+            }
+        }
+        String itemName = template == null ? "Block " + blockId : template.name;
+        int remaining = amount;
+        for (int i = 0; i < slots.length && remaining > 0; i++) {
+            Item item = slots[i];
+            if (item == null || item.blockId != blockId || item.tile != tile || item.count >= 64) {
+                continue;
+            }
+            int moved = Math.min(remaining, 64 - item.count);
+            item.count += moved;
+            remaining -= moved;
+        }
+        for (int i = 0; i < slots.length && remaining > 0; i++) {
+            if (slots[i] != null) {
+                continue;
+            }
+            int moved = Math.min(remaining, 64);
+            slots[i] = new Item(blockId, tile, itemName, moved);
+            remaining -= moved;
+        }
+        if (remaining == amount) {
+            return false;
+        }
+        persistInventory();
+        refreshAll();
+        notifySelection();
+        return true;
+    }
+
     void consumeSelected() {
         Item item = slots[selectedHotbarSlot];
         if (item == null || item.count <= 0) {

@@ -20,6 +20,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -28,11 +30,11 @@ import javax.microedition.khronos.opengles.GL10;
 
 final class KixGlRenderer implements GLSurfaceView.Renderer {
     private static final int CHUNK_SIZE = 16;
-    private static final int CHUNK_RADIUS = 2;
+    private static final int CHUNK_RADIUS = 3;
     private static final int FLOATS_PER_VERTEX = 9;
     private static final int STRIDE_BYTES = FLOATS_PER_VERTEX * 4;
-    private static final float FOG_START = 34.0f;
-    private static final float FOG_END = 62.0f;
+    private static final float FOG_START = 66.0f;
+    private static final float FOG_END = 104.0f;
     private static final long WORLD_SEED = 0x4B49584352414654L;
 
     private static final String VERTEX_SHADER =
@@ -77,6 +79,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
     private final String savePath;
     private final Map<Long, ChunkGpuMesh> gpuChunkMeshes = new HashMap<>();
     private final Map<Long, Integer> chunkRevisions = new HashMap<>();
+    private final Map<Long, Integer> committedChunkRevisions = new HashMap<>();
     private final ArrayDeque<Long> pendingChunkMeshes = new ArrayDeque<>();
     private final Set<Long> pendingChunkKeys = new HashSet<>();
     private final Set<Long> activeChunkKeys = new HashSet<>();
@@ -85,6 +88,23 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         thread.setPriority(Thread.NORM_PRIORITY - 1);
         return thread;
     });
+    private final ExecutorService urgentMeshExecutor = Executors.newSingleThreadExecutor(task -> {
+        Thread thread = new Thread(task, "KixCraft-UrgentMesh");
+        thread.setPriority(Thread.NORM_PRIORITY);
+        return thread;
+    });
+    private final ExecutorService lightingExecutor = Executors.newSingleThreadExecutor(task -> {
+        Thread thread = new Thread(task, "KixCraft-LightingRefresh");
+        thread.setPriority(Thread.MIN_PRIORITY);
+        return thread;
+    });
+    private final Set<Long> urgentMeshBuildKeys = ConcurrentHashMap.newKeySet();
+    private final ConcurrentLinkedQueue<MeshBuildResult> completedUrgentMeshes =
+            new ConcurrentLinkedQueue<>();
+    private volatile int[] completedLightingRefresh;
+    private volatile RuntimeException lightingRefreshFailure;
+    private volatile boolean lightingRefreshInFlight;
+    private boolean lightingRefreshPending;
     private final ExecutorService streamExecutor = Executors.newSingleThreadExecutor(task -> {
         Thread thread = new Thread(task, "KixCraft-WorldStreamer");
         thread.setPriority(Thread.MIN_PRIORITY);
@@ -116,6 +136,8 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
     private int heldArmBuffer;
     private int heldBlockBuffer;
     private int playerItemBuffer;
+    private int droppedItemBuffer;
+    private int droppedItemVertexCount;
     private int playerModelVertexCount;
     private int heldArmVertexCount;
     private int heldBlockVertexCount;
@@ -132,6 +154,9 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
     private int cameraPositionLocation;
     private int fogStartLocation;
     private int fogEndLocation;
+    private final ArrayList<DroppedBlockItem> droppedItems = new ArrayList<>();
+    private volatile ItemPickupListener itemPickupListener;
+    private long nextDroppedItemId = 1L;
     private float[] projection = identity();
     private float[] viewModelProjection = identity();
     private float walkPhase;
@@ -153,8 +178,86 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         fpsView = view;
     }
 
+    interface ItemPickupListener {
+        void onPickup(long entityId, int blockId, int textureTile);
+    }
+
+    private static final class DroppedBlockItem {
+        final long id;
+        final int blockId;
+        final int textureTile;
+        float x;
+        float y;
+        float z;
+        float velocityX;
+        float velocityY;
+        float velocityZ;
+        float rotation;
+        int age;
+        int pickupDelay = 40;
+        boolean onGround;
+        boolean pickupPending;
+
+        DroppedBlockItem(long id, int blockId, int textureTile,
+                float x, float y, float z,
+                float velocityX, float velocityY, float velocityZ) {
+            this.id = id;
+            this.blockId = blockId;
+            this.textureTile = textureTile;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.velocityX = velocityX;
+            this.velocityY = velocityY;
+            this.velocityZ = velocityZ;
+        }
+    }
+
+    void setItemPickupListener(ItemPickupListener listener) {
+        itemPickupListener = listener;
+    }
+
+    void confirmDroppedItemPickup(long entityId, boolean accepted) {
+        for (int index = droppedItems.size() - 1; index >= 0; index--) {
+            DroppedBlockItem item = droppedItems.get(index);
+            if (item.id != entityId) {
+                continue;
+            }
+            if (accepted) {
+                droppedItems.remove(index);
+            } else {
+                item.pickupPending = false;
+            }
+            return;
+        }
+    }
+
+    boolean dropBlockItem(int blockId, int textureTile) {
+        if (blockId <= 0 || blockId > 255 || droppedItems.size() >= 64) {
+            return false;
+        }
+        float yawRadians = (float) Math.toRadians(yaw);
+        float pitchRadians = (float) Math.toRadians(pitch);
+        float horizontal = (float) Math.cos(pitchRadians);
+        float directionX = -(float) Math.sin(yawRadians) * horizontal;
+        float directionY = (float) Math.sin(pitchRadians);
+        float directionZ = (float) Math.cos(yawRadians) * horizontal;
+        float speed = 0.30f;
+        droppedItems.add(new DroppedBlockItem(
+                nextDroppedItemId++, blockId, textureTile,
+                playerState[0] + directionX * 0.28f,
+                playerState[1] + 1.12f,
+                playerState[2] + directionZ * 0.28f,
+                directionX * speed,
+                directionY * speed + 0.10f,
+                directionZ * speed));
+        return true;
+    }
+
     void shutdown() {
         meshExecutor.shutdownNow();
+        urgentMeshExecutor.shutdownNow();
+        lightingExecutor.shutdownNow();
         streamExecutor.shutdownNow();
     }
 
@@ -188,10 +291,151 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
             }
             int revision = chunkRevisions.getOrDefault(key, 0) + 1;
             chunkRevisions.put(key, revision);
-            queueChunkMesh(key);
+            scheduleUrgentChunkMesh(key);
             changed = true;
         }
+        if (changed) {
+            requestLightingRefresh();
+        }
         return changed;
+    }
+
+    private void scheduleUrgentChunkMesh(long key) {
+        if (!activeChunkKeys.contains(key) || !urgentMeshBuildKeys.add(key)) {
+            return;
+        }
+        int generation = meshGeneration;
+        int revision = chunkRevisions.getOrDefault(key, 0);
+        int chunkX = (int) (key >> 32);
+        int chunkZ = (int) key;
+        urgentMeshExecutor.execute(() -> {
+            float[] vertices = null;
+            RuntimeException failure = null;
+            try {
+                vertices = NativeWorld.nativeBuildChunkMesh(chunkX, chunkZ);
+            } catch (RuntimeException exception) {
+                failure = exception;
+            } finally {
+                urgentMeshBuildKeys.remove(key);
+            }
+            completedUrgentMeshes.add(
+                    new MeshBuildResult(key, generation, revision, vertices, failure));
+        });
+    }
+
+    private void requestLightingRefresh() {
+        if (lightingRefreshInFlight) {
+            lightingRefreshPending = true;
+            return;
+        }
+        lightingRefreshInFlight = true;
+        lightingExecutor.execute(() -> {
+            try {
+                completedLightingRefresh = NativeWorld.nativeRecalculateLighting();
+                lightingRefreshFailure = null;
+            } catch (RuntimeException exception) {
+                lightingRefreshFailure = exception;
+                completedLightingRefresh = new int[0];
+            }
+        });
+    }
+
+    private void processCompletedLightingRefresh() {
+        int[] positions = completedLightingRefresh;
+        if (positions == null) {
+            return;
+        }
+        completedLightingRefresh = null;
+        lightingRefreshInFlight = false;
+        RuntimeException failure = lightingRefreshFailure;
+        lightingRefreshFailure = null;
+        if (failure != null) {
+            android.util.Log.e("KIX-Craft", "Background lighting refresh failed", failure);
+        } else if (positions.length % 2 == 0) {
+            for (int index = 0; index < positions.length; index += 2) {
+                long key = chunkKey(positions[index], positions[index + 1]);
+                if (!activeChunkKeys.contains(key)) {
+                    continue;
+                }
+                chunkRevisions.put(key, chunkRevisions.getOrDefault(key, 0) + 1);
+                queueChunkMesh(key);
+            }
+        }
+        if (lightingRefreshPending) {
+            lightingRefreshPending = false;
+            requestLightingRefresh();
+        }
+    }
+
+    private void updateDroppedItems() {
+        for (int index = droppedItems.size() - 1; index >= 0; index--) {
+            DroppedBlockItem item = droppedItems.get(index);
+            if (item.pickupPending) {
+                continue;
+            }
+            item.age++;
+            if (item.pickupDelay > 0) {
+                item.pickupDelay--;
+            }
+            item.velocityY -= 0.04f;
+            item.x += item.velocityX;
+            item.y += item.velocityY;
+            item.z += item.velocityZ;
+
+            float support = NativeWorld.nativeGetDropCollisionTop(item.x, item.y, item.z);
+            item.onGround = support >= 0.0f && item.y - 0.125f <= support + 0.002f;
+            if (item.onGround) {
+                item.y = support + 0.126f;
+                if (item.velocityY < -0.025f) {
+                    item.velocityY = -item.velocityY * 0.45f;
+                } else {
+                    item.velocityY = 0.0f;
+                }
+            }
+            float horizontalDrag = item.onGround ? 0.588f : 0.98f;
+            item.velocityX *= horizontalDrag;
+            item.velocityZ *= horizontalDrag;
+            item.velocityY *= 0.98f;
+            item.rotation += 0.10f;
+
+            if (item.age >= 6000 || item.y < -16.0f) {
+                droppedItems.remove(index);
+                continue;
+            }
+            if (item.pickupDelay == 0) {
+                float dx = item.x - playerState[0];
+                float dy = item.y - (playerState[1] + 0.85f);
+                float dz = item.z - playerState[2];
+                if (dx * dx + dy * dy + dz * dz <= 2.25f) {
+                    ItemPickupListener listener = itemPickupListener;
+                    if (listener != null) {
+                        item.pickupPending = true;
+                        listener.onPickup(item.id, item.blockId, item.textureTile);
+                    }
+                }
+            }
+        }
+    }
+
+    private void renderDroppedItems(
+            float[] mvp, float cameraX, float cameraY, float cameraZ) {
+        if (droppedItems.isEmpty()) {
+            droppedItemVertexCount = 0;
+            return;
+        }
+        FloatBuilder builder = new FloatBuilder();
+        for (DroppedBlockItem item : droppedItems) {
+            float bob = (float) Math.sin(item.age * 0.10f) * 0.035f;
+            float half = 0.125f;
+            appendBox(builder, item.x, item.y + bob, item.z, item.rotation,
+                    -half, -half, -half, half, half, half,
+                    blockFaceUvs(item.blockId, item.textureTile));
+        }
+        float[] vertices = builder.toArray();
+        droppedItemVertexCount = vertices.length / FLOATS_PER_VERTEX;
+        uploadVertices(droppedItemBuffer, vertices, GLES20.GL_DYNAMIC_DRAW);
+        drawBuffer(droppedItemBuffer, droppedItemVertexCount, textureId,
+                mvp, cameraX, cameraY, cameraZ, FOG_START, FOG_END);
     }
 
     private void queueChunkMesh(long key) {
@@ -199,7 +443,9 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
             return;
         }
         boolean missingMesh = !gpuChunkMeshes.containsKey(key);
-        boolean dirtyMesh = chunkRevisions.getOrDefault(key, 0) > 0;
+        int revision = chunkRevisions.getOrDefault(key, 0);
+        int committedRevision = committedChunkRevisions.getOrDefault(key, -1);
+        boolean dirtyMesh = revision > committedRevision;
         if ((missingMesh || dirtyMesh) && pendingChunkKeys.add(key)) {
             pendingChunkMeshes.addLast(key);
         }
@@ -273,6 +519,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         heldArmBuffer = createArrayBuffer();
         heldBlockBuffer = createArrayBuffer();
         playerItemBuffer = createArrayBuffer();
+        droppedItemBuffer = createArrayBuffer();
         float[] armVertices = buildClipArm();
         heldArmVertexCount = armVertices.length / FLOATS_PER_VERTEX;
         uploadVertices(heldArmBuffer, armVertices, GLES20.GL_STATIC_DRAW);
@@ -329,14 +576,17 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         while (tickAccumulator >= 0.05) {
             updatePlayerState(NativeWorld.nativeStepPlayer(
                     moveForward, moveStrafe, jumpHeld, yaw, pitch));
+            updateDroppedItems();
             tickAccumulator -= 0.05;
         }
         updateWalkAnimation((float) elapsed);
 
         processCompletedWorldStream();
+        processCompletedLightingRefresh();
         requestWorldStreamBeforeLeavingLoadedWindow();
 
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
+        uploadCompletedUrgentMeshes();
         uploadCompletedChunkMesh();
         scheduleNextChunkMesh();
 
@@ -390,6 +640,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         }
 
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
+        renderDroppedItems(mvp, cameraX, cameraY, cameraZ);
 
         if (cameraDistance > 0.9f) {
             renderThirdPersonPlayer(mvp, cameraX, cameraY, cameraZ);
@@ -693,10 +944,10 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         float pivotX = 0.43f;
         float pivotY = -0.08f;
         float pivotZ = -0.98f;
-        float angle = swing * 0.72f;
+        float angle = 0.34f + swing * 0.72f;
         float cosX = (float) Math.cos(angle);
         float sinX = (float) Math.sin(angle);
-        float roll = -swing * 0.10f;
+        float roll = -0.14f - swing * 0.10f;
         float cosZ = (float) Math.cos(roll);
         float sinZ = (float) Math.sin(roll);
         for (int vertex = 0; vertex < result.length / FLOATS_PER_VERTEX; vertex++) {
@@ -995,6 +1246,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
             int[] buffer = {old.vertexBuffer};
             GLES20.glDeleteBuffers(1, buffer, 0);
             chunkRevisions.remove(key);
+            committedChunkRevisions.remove(key);
         }
 
         // Upload the player's current chunk first, then work outwards so the nearby
@@ -1008,7 +1260,8 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
                     long key = chunkKey(currentChunkX + dx, currentChunkZ + dz);
                     if (activeChunkKeys.contains(key)
                             && (!gpuChunkMeshes.containsKey(key)
-                                    || chunkRevisions.getOrDefault(key, 0) > 0)) {
+                                    || chunkRevisions.getOrDefault(key, 0)
+                                            > committedChunkRevisions.getOrDefault(key, -1))) {
                         queueChunkMesh(key);
                     }
                 }
@@ -1025,7 +1278,8 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         while (!pendingChunkMeshes.isEmpty()) {
             long key = pendingChunkMeshes.removeFirst();
             pendingChunkKeys.remove(key);
-            boolean dirtyMesh = chunkRevisions.getOrDefault(key, 0) > 0;
+            boolean dirtyMesh = chunkRevisions.getOrDefault(key, 0)
+                    > committedChunkRevisions.getOrDefault(key, -1);
             if (!activeChunkKeys.contains(key)
                     || (gpuChunkMeshes.containsKey(key) && !dirtyMesh)) {
                 continue;
@@ -1054,20 +1308,36 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         }
     }
 
+    private void uploadCompletedUrgentMeshes() {
+        for (int uploaded = 0; uploaded < 4; uploaded++) {
+            MeshBuildResult result = completedUrgentMeshes.poll();
+            if (result == null) {
+                return;
+            }
+            uploadChunkMeshResult(result, true);
+        }
+    }
+
     private void uploadCompletedChunkMesh() {
         MeshBuildResult result = completedMesh;
         if (result == null) {
             return;
         }
-
         completedMesh = null;
         meshBuildInFlight = false;
+        uploadChunkMeshResult(result, false);
+    }
 
+    private void uploadChunkMeshResult(MeshBuildResult result, boolean urgent) {
         if (result.generation != meshGeneration || !activeChunkKeys.contains(result.key)) {
             return;
         }
         if (result.revision != chunkRevisions.getOrDefault(result.key, 0)) {
-            queueChunkMesh(result.key);
+            if (urgent) {
+                scheduleUrgentChunkMesh(result.key);
+            } else if (!urgentMeshBuildKeys.contains(result.key)) {
+                queueChunkMesh(result.key);
+            }
             return;
         }
         if (result.failure != null) {
@@ -1080,13 +1350,13 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
             return;
         }
         if (vertices.length == 0) {
-            // A chunk that has become empty must stop drawing its previous geometry.
             ChunkGpuMesh previous = gpuChunkMeshes.remove(result.key);
             if (previous != null) {
                 int[] oldBuffer = {previous.vertexBuffer};
                 GLES20.glDeleteBuffers(1, oldBuffer, 0);
             }
-            chunkRevisions.remove(result.key);
+            committedChunkRevisions.put(result.key, result.revision);
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
             return;
         }
         if (vertices.length % FLOATS_PER_VERTEX != 0) {
@@ -1113,7 +1383,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
             int[] oldBuffer = {previous.vertexBuffer};
             GLES20.glDeleteBuffers(1, oldBuffer, 0);
         }
-        chunkRevisions.remove(result.key);
+        committedChunkRevisions.put(result.key, result.revision);
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
     }
 

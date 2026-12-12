@@ -133,11 +133,16 @@ public final class MainActivity extends Activity {
         actions.addView(createActionButton("BREAK",
                 () -> glSurfaceView.queueEvent(() -> renderer.breakTargetedBlock())));
         actions.addView(createActionButton("PLACE", this::placeSelectedBlock));
+        actions.addView(createActionButton("DROP", this::dropSelectedBlock));
         rightControls.addView(actions);
 
         inventory = new BlockInventory(this, root,
                 (blockId, tile) -> glSurfaceView.queueEvent(
                         () -> renderer.setSelectedBlock(blockId, tile)));
+        renderer.setItemPickupListener((entityId, blockId, tile) -> runOnUiThread(() -> {
+            boolean accepted = inventory != null && inventory.addItem(blockId, tile, 1);
+            glSurfaceView.queueEvent(() -> renderer.confirmDroppedItemPickup(entityId, accepted));
+        }));
 
         FrameLayout.LayoutParams rightParams = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -160,6 +165,22 @@ public final class MainActivity extends Activity {
         glSurfaceView.queueEvent(() -> {
             boolean placed = renderer.placeTargetedBlock(blockId);
             if (placed) {
+                runOnUiThread(() -> inventory.consumeSelected());
+            }
+        });
+    }
+
+    private void dropSelectedBlock() {
+        if (inventory == null || glSurfaceView == null || renderer == null) {
+            return;
+        }
+        int blockId = inventory.selectedBlockId();
+        int textureTile = inventory.selectedTextureTile();
+        if (blockId <= 0) {
+            return;
+        }
+        glSurfaceView.queueEvent(() -> {
+            if (renderer.dropBlockItem(blockId, textureTile)) {
                 runOnUiThread(() -> inventory.consumeSelected());
             }
         });

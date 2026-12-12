@@ -803,9 +803,9 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeBuildChunkMes
             return std::ptr::null_mut();
         }
     };
-    // Snapshot the requested chunk and either cached light or the world under the lock.
-    // If an edit invalidated lighting, recalculate it on this mesh worker, never in the UI action.
-    let (chunk_snapshot, world_snapshot, cached_lighting, snapshot_revision) = {
+    // Use the last coherent lighting snapshot so a local block edit can be meshed right
+    // away. A separate background task updates propagated light and queues a second pass.
+    let (chunk_snapshot, lighting_snapshot) = {
         let guard = world_session()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -818,37 +818,7 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeBuildChunkMes
             throw_java_error(&mut env, "requested chunk is not loaded");
             return std::ptr::null_mut();
         };
-        if session.lighting_revision == session.world_revision {
-            (
-                chunk.clone(),
-                None,
-                Some(session.lighting.clone()),
-                session.world_revision,
-            )
-        } else {
-            (
-                chunk.clone(),
-                Some(session.world.clone()),
-                None,
-                session.world_revision,
-            )
-        }
-    };
-
-    let lighting_snapshot = if let Some(world_snapshot) = world_snapshot {
-        let computed = propagate_lighting(&world_snapshot);
-        let mut guard = world_session()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(session) = guard.as_mut() {
-            if session.world_revision == snapshot_revision {
-                session.lighting = computed.clone();
-                session.lighting_revision = snapshot_revision;
-            }
-        }
-        computed
-    } else {
-        cached_lighting.unwrap_or_default()
+        (chunk.clone(), session.lighting.clone())
     };
 
     let position = ChunkPos::new(chunk_x, chunk_z);
@@ -1106,6 +1076,100 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativePlaceBlock(
         dirty_mesh_chunk_coordinates(session, target)
     };
     make_int_array(&mut env, &dirty_chunks)
+}
+
+
+#[no_mangle]
+pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeRecalculateLighting(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+) -> jintArray {
+    let (world_snapshot, snapshot_revision) = {
+        let guard = world_session()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(session) = guard.as_ref() else {
+            return make_int_array(&mut env, &[]);
+        };
+        if session.lighting_revision == session.world_revision {
+            let mut positions = Vec::new();
+            for position in session.world.chunk_positions() {
+                positions.push(position.x);
+                positions.push(position.z);
+            }
+            return make_int_array(&mut env, &positions);
+        }
+        (session.world.clone(), session.world_revision)
+    };
+
+    let computed = propagate_lighting(&world_snapshot);
+    let mut guard = world_session()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(session) = guard.as_mut() else {
+        return make_int_array(&mut env, &[]);
+    };
+    if session.world_revision != snapshot_revision {
+        return make_int_array(&mut env, &[]);
+    }
+    session.lighting = computed;
+    session.lighting_revision = snapshot_revision;
+    let mut positions = Vec::new();
+    for position in session.world.chunk_positions() {
+        positions.push(position.x);
+        positions.push(position.z);
+    }
+    make_int_array(&mut env, &positions)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeGetDropCollisionTop(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    x: jfloat,
+    y: jfloat,
+    z: jfloat,
+) -> jfloat {
+    if !x.is_finite() || !y.is_finite() || !z.is_finite() {
+        return -1.0;
+    }
+    let guard = world_session()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(session) = guard.as_ref() else {
+        return -1.0;
+    };
+
+    let block_x = x.floor() as i32;
+    let block_z = z.floor() as i32;
+    let local_x = f64::from(x) - f64::from(block_x);
+    let local_z = f64::from(z) - f64::from(block_z);
+    let item_bottom = f64::from(y) - 0.125;
+    let lowest_y = (item_bottom - 0.35).floor() as i32;
+    let highest_y = (item_bottom + 0.01).floor() as i32;
+    let mut best_surface: Option<f64> = None;
+
+    for block_y in lowest_y..=highest_y {
+        let position = BlockPos::new(block_x, block_y, block_z);
+        let Some(block) = session.world.get_block(position) else {
+            continue;
+        };
+        let metadata = session.world.get_metadata(position).unwrap_or(0);
+        for shape in block.collision_boxes(metadata) {
+            let overlaps_x = local_x + 0.125 > shape.min[0]
+                && local_x - 0.125 < shape.max[0];
+            let overlaps_z = local_z + 0.125 > shape.min[2]
+                && local_z - 0.125 < shape.max[2];
+            if !overlaps_x || !overlaps_z {
+                continue;
+            }
+            let surface = f64::from(block_y) + shape.max[1];
+            if item_bottom <= surface + 0.01 && item_bottom >= surface - 0.35 {
+                best_surface = Some(best_surface.map_or(surface, |old| old.max(surface)));
+            }
+        }
+    }
+    best_surface.map_or(-1.0, |surface| surface as f32)
 }
 
 #[no_mangle]

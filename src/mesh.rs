@@ -497,6 +497,20 @@ impl BlockFace {
             Self::North => [[x, y, z], [x, y1, z], [x1, y1, z], [x1, y, z]],
         }
     }
+
+    fn texture_uv(self, region: TextureRegion) -> [[f32; 2]; 4] {
+        let left_top = [region.u_min, region.v_min];
+        let left_bottom = [region.u_min, region.v_max];
+        let right_top = [region.u_max, region.v_min];
+        let right_bottom = [region.u_max, region.v_max];
+        match self {
+            Self::Top => [left_top, left_bottom, right_bottom, right_top],
+            Self::Bottom => [left_bottom, left_top, right_top, right_bottom],
+            Self::East | Self::West => [left_bottom, left_top, right_top, right_bottom],
+            Self::South => [right_bottom, right_top, left_top, left_bottom],
+            Self::North => [left_bottom, left_top, right_top, right_bottom],
+        }
+    }
 }
 
 fn is_face_visible(
@@ -586,12 +600,7 @@ fn append_face_bounds(
     tint: [u8; 3],
 ) {
     let corners = face.corners(min, max);
-    let uv = [
-        [region.u_min, region.v_min],
-        [region.u_min, region.v_max],
-        [region.u_max, region.v_max],
-        [region.u_max, region.v_min],
-    ];
+    let uv = face.texture_uv(region);
     let shade = ((u16::from(face.shade()) * u16::from(light_level)) / 15) as u8;
     append_quad(mesh, corners, face.normal(), shade, tint, uv, false);
 }
@@ -734,6 +743,32 @@ mod tests {
             [135, 215, 105]
         );
         assert_eq!(block_tint(BlockId::STONE, BlockFace::Top), [255, 255, 255]);
+    }
+
+    #[test]
+    fn vertical_faces_keep_the_atlas_top_row_at_the_block_top() {
+        let region = crate::texture::TextureRegion {
+            pixel_x: 0,
+            pixel_y: 0,
+            pixel_width: 16,
+            pixel_height: 16,
+            u_min: 0.1,
+            v_min: 0.2,
+            u_max: 0.9,
+            v_max: 0.8,
+        };
+        for face in [
+            super::BlockFace::East,
+            super::BlockFace::West,
+            super::BlockFace::South,
+            super::BlockFace::North,
+        ] {
+            let uv = face.texture_uv(region);
+            assert_eq!(uv[1][1], region.v_min, "top edge vertex 1 for {face:?}");
+            assert_eq!(uv[2][1], region.v_min, "top edge vertex 2 for {face:?}");
+            assert_eq!(uv[0][1], region.v_max, "bottom edge vertex 0 for {face:?}");
+            assert_eq!(uv[3][1], region.v_max, "bottom edge vertex 3 for {face:?}");
+        }
     }
 
     #[test]
