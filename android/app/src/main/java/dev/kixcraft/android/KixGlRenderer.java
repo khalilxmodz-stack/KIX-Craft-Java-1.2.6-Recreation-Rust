@@ -368,9 +368,9 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         // The neighbouring chunk is already in the current 3x3 window. Shift the window
         // only when the player reaches its outer chunk and approaches the far edge, giving
         // the background generator several blocks of lead time before new terrain is needed.
-        if (playerChunkX >= currentChunkX + CHUNK_RADIUS && localX >= 12) {
+        if (playerChunkX >= currentChunkX + CHUNK_RADIUS && localX >= 10) {
             targetCenterX = currentChunkX + 1;
-        } else if (playerChunkX <= currentChunkX - CHUNK_RADIUS && localX <= 3) {
+        } else if (playerChunkX <= currentChunkX - CHUNK_RADIUS && localX <= 5) {
             targetCenterX = currentChunkX - 1;
         } else if (playerChunkX > currentChunkX + CHUNK_RADIUS) {
             targetCenterX = playerChunkX;
@@ -378,9 +378,9 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
             targetCenterX = playerChunkX;
         }
 
-        if (playerChunkZ >= currentChunkZ + CHUNK_RADIUS && localZ >= 12) {
+        if (playerChunkZ >= currentChunkZ + CHUNK_RADIUS && localZ >= 10) {
             targetCenterZ = currentChunkZ + 1;
-        } else if (playerChunkZ <= currentChunkZ - CHUNK_RADIUS && localZ <= 3) {
+        } else if (playerChunkZ <= currentChunkZ - CHUNK_RADIUS && localZ <= 5) {
             targetCenterZ = currentChunkZ - 1;
         } else if (playerChunkZ > currentChunkZ + CHUNK_RADIUS) {
             targetCenterZ = playerChunkZ;
