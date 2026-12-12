@@ -406,7 +406,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
 
     private void updateDayNight() {
         float phase = (worldTimeTicks % DAY_LENGTH_TICKS) / (float) DAY_LENGTH_TICKS;
-        float sunCurve = (float) Math.cos((phase - 0.5f) * (float) (Math.PI * 2.0));
+        float sunCurve = (float) Math.cos((phase - 0.25f) * (float) (Math.PI * 2.0));
         float daylight = clamp((sunCurve + 0.12f) / 1.12f, 0.0f, 1.0f);
         worldBrightness = 0.20f + 0.80f * daylight;
 

@@ -185,3 +185,14 @@ The Android client now includes a small dropped-block item entity loop:
 - Side-face atlas UVs are oriented per face, with a regression test for upright vertical textures.
 
 These are new gameplay foundations and still require in-device playtesting against Alpha 1.2.6 for visual and tick-level parity.
+
+## Recent Android rendering and gameplay updates
+
+- First-person view now displays the selected 3D block without a visible arm; the block has a slow, subtle sway while moving.
+- The active world window is reduced to 5×5 chunks, with Alpha-style distance fog and a shorter far clip.
+- Chunk streaming begins one outer chunk earlier and mesh generation prioritizes nearby chunks in the player's viewing direction to reduce visible pop-in.
+- Chunk and dynamic-model uploads reuse direct buffers to reduce repeated native-memory allocation.
+- A persisted 24,000-tick day/night cycle changes sky/fog colour and world brightness from dawn through night.
+- A small client-side sheep population uses the Alpha 64×32 `sheep.png` and `sheep_fur.png` textures, spawns on clear grass surfaces, and wanders over nearby terrain.
+
+The sheep are currently lightweight client-side entities: their positions and AI are not yet saved in world entity NBT, and breeding, shearing and drops are not implemented.
