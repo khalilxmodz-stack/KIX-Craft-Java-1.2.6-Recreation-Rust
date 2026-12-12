@@ -1804,6 +1804,7 @@ mod tests {
     use crate::block::BlockId;
     use crate::chunk::Chunk;
     use crate::coordinates::{BlockPos, ChunkPos, LocalBlockPos};
+    use crate::world::World;
 
     #[test]
     fn alpha_oak_feature_places_a_trunk_and_canopy_on_grass() {
