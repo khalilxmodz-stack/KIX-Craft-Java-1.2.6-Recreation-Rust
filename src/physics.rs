@@ -11,7 +11,7 @@ pub const PLAYER_STEP_HEIGHT: f64 = 0.5;
 
 const GROUND_ACCELERATION: f64 = 0.1;
 const AIR_ACCELERATION: f64 = 0.02;
-const JUMP_VELOCITY: f64 = 0.42;
+const JUMP_VELOCITY: f64 = 0.52;
 const GRAVITY: f64 = 0.08;
 const AIR_DRAG: f64 = 0.91;
 const GROUND_DRAG: f64 = 0.546;
@@ -444,6 +444,21 @@ mod tests {
         player.tick(&world, 0.0, 0.0, true, 0.0, 0.0);
         assert!(player.velocity_y < first);
     }
+    #[test]
+    fn jump_clears_a_full_one_block_obstacle_with_room_to_spare() {
+        let world = floor_world();
+        let mut player = PlayerPhysics::new(4.5, 1.0, 4.5);
+        player.on_ground = true;
+        let mut highest = player.y;
+
+        for tick in 0..32 {
+            player.tick(&world, 0.0, 0.0, tick == 0, 0.0, 0.0);
+            highest = highest.max(player.y);
+        }
+
+        assert!(highest - 1.0 > 1.2, "jump height was {}", highest - 1.0);
+    }
+
     #[test]
     fn fall_damage_starts_after_three_blocks_and_reduces_player_health() {
         let world = floor_world();
