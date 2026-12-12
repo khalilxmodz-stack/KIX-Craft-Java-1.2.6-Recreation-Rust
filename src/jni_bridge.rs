@@ -887,9 +887,7 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeGetWorldTime(
     let guard = world_session()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    guard
-        .as_ref()
-        .map_or(0, |session| session.metadata.time) as jlong
+    guard.as_ref().map_or(0, |session| session.metadata.time) as jlong
 }
 
 #[no_mangle]
