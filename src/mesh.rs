@@ -154,6 +154,15 @@ impl BlockTextureMap {
     /// Resolves the texture orientation encoded by legacy block metadata.
     #[must_use]
     pub fn tile_for_metadata(&self, block: BlockId, face: BlockFace, metadata: u8) -> u32 {
+        let legacy_side = match face {
+            BlockFace::Bottom => 0,
+            BlockFace::Top => 1,
+            BlockFace::North => 2,
+            BlockFace::South => 3,
+            BlockFace::West => 4,
+            BlockFace::East => 5,
+        };
+
         if block == BlockId::LOG {
             let axis = metadata & 0x0C;
             let end_grain = match axis {
@@ -163,6 +172,78 @@ impl BlockTextureMap {
             };
             return if end_grain { 21 } else { 20 };
         }
+
+        if block == BlockId::CACTUS {
+            return match legacy_side {
+                1 => 69,
+                0 => 71,
+                _ => 70,
+            };
+        }
+
+        if block == BlockId::FARMLAND {
+            return if legacy_side == 1 {
+                if metadata > 0 { 86 } else { 87 }
+            } else {
+                2
+            };
+        }
+
+        if block == BlockId::CROPS {
+            return 88 + u32::from(metadata.min(7));
+        }
+
+        if block == BlockId::JUKEBOX {
+            return if legacy_side == 1 { 75 } else { 74 };
+        }
+
+        if block == BlockId::CRAFTING_TABLE {
+            return match legacy_side {
+                1 => 43,
+                0 => 4,
+                2 | 4 => 60,
+                _ => 59,
+            };
+        }
+
+        if block == BlockId::CHEST {
+            return match legacy_side {
+                0 | 1 => 25,
+                3 => 27,
+                _ => 26,
+            };
+        }
+
+        if block == BlockId::PUMPKIN || block == BlockId::JACK_O_LANTERN {
+            if legacy_side == 0 || legacy_side == 1 {
+                return 102;
+            }
+            let front_side = match metadata & 3 {
+                0 => 2,
+                1 => 5,
+                2 => 3,
+                _ => 4,
+            };
+            if legacy_side == front_side {
+                return if block == BlockId::JACK_O_LANTERN {
+                    120
+                } else {
+                    119
+                };
+            }
+            return 118;
+        }
+
+        if block == BlockId::FURNACE || block == BlockId::LIT_FURNACE {
+            if legacy_side == 0 || legacy_side == 1 {
+                return 1;
+            }
+            if legacy_side == metadata {
+                return if block == BlockId::LIT_FURNACE { 61 } else { 44 };
+            }
+            return 45;
+        }
+
         self.tile_for(block, face)
     }
 
@@ -648,6 +729,35 @@ mod tests {
             textures.tile_for_metadata(BlockId::LOG, BlockFace::Top, 8),
             20
         );
+    }
+
+    #[test]
+    fn alpha_special_blocks_resolve_their_real_face_textures() {
+        let textures = BlockTextureMap::new(0);
+
+        assert_eq!(textures.tile_for_metadata(BlockId::CACTUS, BlockFace::Top, 0), 69);
+        assert_eq!(textures.tile_for_metadata(BlockId::CACTUS, BlockFace::Bottom, 0), 71);
+        assert_eq!(textures.tile_for_metadata(BlockId::CACTUS, BlockFace::East, 0), 70);
+
+        assert_eq!(textures.tile_for_metadata(BlockId::FARMLAND, BlockFace::Top, 0), 87);
+        assert_eq!(textures.tile_for_metadata(BlockId::FARMLAND, BlockFace::Top, 7), 86);
+        assert_eq!(textures.tile_for_metadata(BlockId::FARMLAND, BlockFace::North, 0), 2);
+
+        assert_eq!(textures.tile_for_metadata(BlockId::JUKEBOX, BlockFace::Top, 0), 75);
+        assert_eq!(textures.tile_for_metadata(BlockId::JUKEBOX, BlockFace::North, 0), 74);
+
+        assert_eq!(textures.tile_for_metadata(BlockId::CROPS, BlockFace::Top, 0), 88);
+        assert_eq!(textures.tile_for_metadata(BlockId::CROPS, BlockFace::Top, 7), 95);
+
+        assert_eq!(textures.tile_for_metadata(BlockId::PUMPKIN, BlockFace::Top, 0), 102);
+        assert_eq!(textures.tile_for_metadata(BlockId::PUMPKIN, BlockFace::North, 0), 119);
+        assert_eq!(textures.tile_for_metadata(BlockId::PUMPKIN, BlockFace::East, 0), 118);
+        assert_eq!(textures.tile_for_metadata(BlockId::JACK_O_LANTERN, BlockFace::North, 0), 120);
+
+        assert_eq!(textures.tile_for_metadata(BlockId::FURNACE, BlockFace::North, 2), 44);
+        assert_eq!(textures.tile_for_metadata(BlockId::FURNACE, BlockFace::South, 2), 45);
+        assert_eq!(textures.tile_for_metadata(BlockId::LIT_FURNACE, BlockFace::North, 2), 61);
+        assert_eq!(textures.tile_for_metadata(BlockId::FURNACE, BlockFace::Top, 2), 1);
     }
 
     #[test]
