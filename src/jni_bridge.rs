@@ -640,7 +640,11 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeBuildChunkMes
         };
         let lighting = session.lighting.get(&position);
         match build_chunk_mesh_with_lighting(
-            position, chunk, &assets.atlas, &assets.texture_map, lighting,
+            position,
+            chunk,
+            &assets.atlas,
+            &assets.texture_map,
+            lighting,
         ) {
             Ok(mesh) => {
                 let mut vertices = mesh.to_interleaved_f32();
@@ -716,7 +720,6 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeGetPlayerStat
     };
     make_float_array(&mut env, &state)
 }
-
 
 /// Finds the first non-air block on the player's five-block look ray and the
 /// immediately preceding air cell used as a placement target.

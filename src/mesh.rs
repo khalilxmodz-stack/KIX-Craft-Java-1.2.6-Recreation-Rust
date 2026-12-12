@@ -9,8 +9,8 @@ use std::fmt;
 use crate::block::BlockId;
 use crate::chunk::Chunk;
 use crate::coordinates::{ChunkPos, LocalBlockPos};
-use crate::texture::{TextureAtlas, TextureError, TextureRegion};
 use crate::lighting::ChunkLighting;
+use crate::texture::{TextureAtlas, TextureError, TextureRegion};
 use crate::{CHUNK_SIZE, WORLD_HEIGHT};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
