@@ -984,7 +984,11 @@ mod tests {
         assert!(mesh
             .vertices
             .iter()
-            .any(|vertex| vertex.position[1] == 30.9));
+            .any(|vertex| (vertex.position[1] - 30.002).abs() < 1.0e-5));
+        assert!(mesh
+            .vertices
+            .iter()
+            .any(|vertex| (vertex.position[1] - 30.9).abs() < 1.0e-5));
     }
 
     #[test]
