@@ -1069,6 +1069,7 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeBreakBlock(
 pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativePlaceBlock(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
+    block_id: jint,
 ) -> jintArray {
     let dirty_chunks = {
         let mut guard = world_session()
@@ -1077,6 +1078,18 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativePlaceBlock(
         let Some(session) = guard.as_mut() else {
             return make_int_array(&mut env, &[]);
         };
+        let block = BlockId::new(block_id.clamp(0, u8::MAX as i32) as u8);
+        let Some(assets) = render_assets().ok() else {
+            return make_int_array(&mut env, &[]);
+        };
+        if block.is_air()
+            || block.is_fluid()
+            || !block.has_alpha_block_definition()
+            || !block.is_solid_for_player()
+            || !assets.texture_map.has_mapping(block)
+        {
+            return make_int_array(&mut env, &[]);
+        }
         let Some((_, target)) = targeted_block(session) else {
             return make_int_array(&mut env, &[]);
         };
@@ -1085,7 +1098,7 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativePlaceBlock(
         {
             return make_int_array(&mut env, &[]);
         }
-        if session.world.set_block(target, BlockId::STONE).is_none() {
+        if session.world.set_block(target, block).is_none() {
             return make_int_array(&mut env, &[]);
         }
         session.world.set_metadata(target, 0);
