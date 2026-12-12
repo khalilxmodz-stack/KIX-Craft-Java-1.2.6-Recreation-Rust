@@ -77,7 +77,7 @@ pub fn propagate_lighting(world: &World) -> LightingMap {
                         .expect("sky column coordinates are valid");
                     let block = chunk.get_block(local);
                     let opacity = block.light_opacity();
-                    sky = if opacity >= sky { 0 } else { sky - opacity };
+                    sky = sky.saturating_sub(opacity);
                     if sky > 0 {
                         lighting.sky.set(local, sky);
                         queue.push_back(LightNode {

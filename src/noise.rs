@@ -17,8 +17,8 @@ impl PerlinNoise {
         let offset_y = random.next_double() * 256.0;
         let offset_z = random.next_double() * 256.0;
         let mut permutation = [0_u8; 512];
-        for index in 0..256 {
-            permutation[index] = index as u8;
+        for (index, slot) in permutation.iter_mut().take(256).enumerate() {
+            *slot = index as u8;
         }
         for index in 0..256 {
             let swap = index + random.next_int((256 - index) as u32) as usize;
@@ -143,8 +143,8 @@ impl SimplexNoise {
         let offset_y = random.next_double() * 256.0;
         let _offset_z = random.next_double() * 256.0;
         let mut permutation = [0_u8; 512];
-        for index in 0..256 {
-            permutation[index] = index as u8;
+        for (index, slot) in permutation.iter_mut().take(256).enumerate() {
+            *slot = index as u8;
         }
         for index in 0..256 {
             let swap = index + random.next_int((256 - index) as u32) as usize;

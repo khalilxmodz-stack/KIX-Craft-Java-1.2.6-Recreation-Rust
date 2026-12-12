@@ -595,16 +595,14 @@ impl WorldGenerator {
                 if dx * dx + dz * dz - remaining * remaining > max_distance * max_distance {
                     return;
                 }
-                if x < target_center_x - 16.0 - radius * 2.0
+                if (x < target_center_x - 16.0 - radius * 2.0
                     || z < target_center_z - 16.0 - radius * 2.0
                     || x > target_center_x + 16.0 + radius * 2.0
-                    || z > target_center_z + 16.0 + radius * 2.0
+                    || z > target_center_z + 16.0 + radius * 2.0)
+                    && ((x - target_center_x).abs() > remaining + 16.0
+                        || (z - target_center_z).abs() > remaining + 16.0)
                 {
-                    if (x - target_center_x).abs() > remaining + 16.0
-                        || (z - target_center_z).abs() > remaining + 16.0
-                    {
-                        return;
-                    }
+                    return;
                 }
 
                 let min_x = (x - radius).floor() as i32 - 1;
@@ -769,7 +767,7 @@ impl WorldGenerator {
             .tree
             .sample_2d(f64::from(origin_x) * 0.5, f64::from(origin_z) * 0.5);
         let base_count = ((tree_signal / 8.0 + random.next_double() * 4.0 + 4.0) / 3.0) as i32;
-        let mut tree_count = i32::from(random.next_int(10) == 0);
+        let mut tree_count = if random.next_int(10) == 0 { 1 } else { 0 };
         match biome {
             BiomeKind::Rainforest | BiomeKind::Forest | BiomeKind::Taiga => {
                 tree_count += base_count + 5;
@@ -1027,10 +1025,7 @@ fn scatter_alpha_pumpkin(
         let y = center_y + random.next_int(4) as i32 - random.next_int(4) as i32;
         let z = center_z + random.next_int(8) as i32 - random.next_int(8) as i32;
         if block_at(chunk, position, x, y, z).is_air()
-            && matches!(
-                block_at(chunk, position, x, y - 1, z),
-                BlockId::GRASS | BlockId::DIRT
-            )
+            && block_at(chunk, position, x, y - 1, z) == BlockId::GRASS
         {
             let local = world_to_local(position, x, y, z);
             if let Some(local) = local {
@@ -1151,6 +1146,7 @@ fn lerp(start: f64, end: f64, amount: f64) -> f64 {
     start + (end - start) * amount
 }
 
+#[allow(clippy::too_many_arguments)]
 fn carve_lake(
     chunk: &mut Chunk,
     position: ChunkPos,
@@ -1295,14 +1291,11 @@ fn consume_dungeon_loot(random: &mut JavaRandom) {
                     false
                 }
             }
-            9 => {
-                if random.next_int(10) == 0 {
-                    let _record = random.next_int(2);
-                    true
-                } else {
-                    false
-                }
+            9 if random.next_int(10) == 0 => {
+                let _record = random.next_int(2);
+                true
             }
+            9 => false,
             _ => false,
         };
         if present {
