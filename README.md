@@ -1,110 +1,176 @@
 # KIX Craft — Minecraft Java Alpha v1.2.6 Recreation
 
-An independent Rust implementation targeting Minecraft Java Alpha v1.2.6, with Android as the primary target.
+An independent Rust-based recreation project targeting **Minecraft Java Alpha v1.2.6**, with Android as the primary platform. The Android client renders and plays in a Rust-generated world through JNI and OpenGL ES 2.0.
 
-> Current state: Android renders Rust-generated chunks through JNI, loads and saves a legacy-format world, and runs a first-pass player controller with block collision. This is an actively developed recreation, not yet a complete or tick-for-tick equivalent Alpha client.
+> **Project status:** A playable technical foundation is in place: seeded terrain and feature generation, legacy-style world storage, chunk streaming, player movement and collision, block interaction, lighting, textured rendering, and a creative-style inventory. This is still an active recreation project—not a complete or proven tick-for-tick equivalent of the original Alpha 1.2.6 client.
 
-## Legacy world persistence
+## Current features
 
-- Chunks use Alpha-style individual GZip-compressed NBT files with base-36 coordinate paths, not McRegion or Anvil.
-- Existing chunks are loaded from the app-private world folder; missing chunks are generated from the world's saved seed.
-- Chunks leaving the active streaming area are saved before removal.
-- Pausing the Android app saves active chunks and writes level.dat with level.dat_old rotation.
-- The Player compound stores Pos, Motion, Rotation, FallDistance, Fire, Air and OnGround.
-- When updating player data, unimplemented Player NBT fields are preserved rather than replaced.
-- Chunk NBT fields not yet interpreted by the engine are retained on load/save.
-
-The default Android save location is getFilesDir()/worlds/AlphaWorld. The format is compatible in layout, but a real user-owned Alpha 1.2.6 world round-trip is still required before claiming full save compatibility.
+- Rust world engine connected to Android through JNI.
+- OpenGL ES 2.0 terrain renderer with chunk meshes uploaded to GPU vertex buffers.
+- Seed-based terrain, climate/biome selection, caves, ores, lakes, dungeons, trees and other population features.
+- Alpha-style GZip-compressed NBT world/chunk storage.
+- Player movement, jumping, collision, camera controls, block breaking and block placement.
+- Block and sky-light propagation with per-block attenuation.
+- Textured block atlas, selected non-cubic block models, player skin/model, first-person arm and held-block rendering.
+- 36-slot creative-style inventory, nine-slot hotbar, selectable block placement and local inventory persistence.
+- ARMv7 and ARM64 Android native library targets.
 
 ## World generation
 
-The Rust generator now contains an independent port of the main Alpha terrain and climate pipeline:
-- Original terrain noise construction order: octave Perlin fields of 16, 16, 8, 4, 4, 10, 16 and 8 octaves.
-- A 5×17×5 density lattice interpolated into the 16×128×16 chunk volume. Spawn search caches each chunk's complete 16×16 height map rather than rebuilding the density field for every candidate column.
-- 2D simplex climate fields for temperature, rainfall and detail, seeded with the original multipliers (9871, 39811 and 543321), then quantized through the 64×64 Alpha biome lookup.
-- Alpha surface replacement, sea level at Y=64, water below sea level, cold-column snow layer and bedrock.
-- Java 48-bit Random streams; cave source chunks are sampled across a 17×17 neighbourhood and every tunnel path starts its own Random from the source feature stream's nextLong.
-- Population order for water/lava lakes, eight dungeon attempts, ten clay attempts and the dirt/gravel/coal/iron/gold/redstone/diamond deposits with the reference attempt counts and vertical ranges. Dungeon chest loot and spawner selection also consume their Random draws.
-- Replaced the earlier per-column hash tree scatter with Alpha's population-chunk tree-density calculation, biome-dependent tree counts, and the shared JavaRandom stream. Ordinary oak trees and large trees now generate trunks, branches and leaf clusters using private feature Random streams.
-- Added the ordered later population passes for dandelions, roses, mushrooms, reeds, pumpkins, ten cactus-feature calls in deserts, and water/lava springs.
-- Added Alpha's final temperature/altitude snow-cover pass after all population springs; its support check excludes ice as in the original client.
-- Population runs over a shared, one-chunk padded world region. Lake, dungeon, clay, ore, ordinary-tree, large-tree, flower, reed, pumpkin, snow and spring writes resolve in world coordinates and can update neighbouring chunks.
-- Streaming generation overlays already loaded or saved chunks before populating newly generated neighbours. Existing player-built blocks remain authoritative while new edge features can update loaded chunks.
-- Large-tree branch logs store the legacy axis metadata; the mesh resolver uses that metadata to orient log end-grain textures.
+The Rust generator contains an independent port of major parts of the Alpha terrain and climate pipeline:
 
-Exact parity is not claimed yet. Several specialized feature rules and differential comparisons against original Alpha 1.2.6 output for known seeds remain outstanding.
+- Original terrain-noise construction order using octave Perlin fields of 16, 16, 8, 4, 4, 10, 16 and 8 octaves.
+- A 5×17×5 density lattice interpolated into each 16×128×16 chunk.
+- 2D simplex climate fields for temperature, rainfall and detail, using the original seed multipliers (9871, 39811 and 543321), followed by the 64×64 Alpha biome lookup.
+- Alpha-style surface replacement, sea level at Y=64, water below sea level, bedrock and cold-column snow.
+- Java-compatible 48-bit random streams for terrain features and population.
+- Cave source chunks sampled across a 17×17 neighbourhood so tunnels can cross chunk boundaries.
+- Population passes for water/lava lakes, dungeons, clay, ores, trees, flowers, mushrooms, reeds, pumpkins, cactus, springs and snow cover.
+- Biome-dependent tree density, ordinary oak trees and large-tree trunks, branches and leaf clusters.
+- A shared one-chunk padded population region so features can write into neighbouring chunks.
+- Existing loaded/saved chunks are overlaid before new neighbouring chunks are populated, preserving player edits while allowing cross-boundary features.
+- Large-tree branch logs retain legacy axis metadata for texture orientation.
 
-## Metadata, block shapes and lighting
+Spawn search reuses a complete 16×16 chunk height map instead of rebuilding the density field for every candidate column.
 
-- Chunk `Level.Data` nibbles are loaded, retained and written back through the legacy GZip/NBT chunk store.
-- Collision selects local AABB shapes using block ID and four-bit metadata for slabs, stairs, farmland, pressure plates, snow layers, cactus, fences, soul sand and orientation-dependent doors.
-- Sky light and emitted block light are propagated through six neighbours with per-block opacity attenuation, including loaded chunk boundaries. The renderer now consumes the cached per-block light values when building chunk meshes.
-- Breaking or placing a block immediately recomputes lighting for the loaded area; saved `SkyLight` and `BlockLight` arrays are refreshed again when the world is saved or streamed.
+**World-generation parity is not yet proven.** Deterministic output for a seed does not prove that the output matches the original game. Known-seed chunk/block comparisons against an original Alpha 1.2.6 reference client are still required, including biome boundaries, feature ordering, random-number consumption and structures crossing chunk borders.
 
-Remaining work includes incremental (rather than full-area) relighting, a source-verified render shape for every special block and tile entity, and light data for unloaded chunks.
+## World storage and persistence
 
-## Player and collision
+- Chunks are stored as individual Alpha-style GZip-compressed NBT files with base-36 coordinate paths; the engine does not use McRegion or Anvil region files.
+- Existing chunks are loaded from the app-private world directory. Missing chunks are generated from the saved world seed.
+- Chunks leaving the active streaming area are saved before being removed from memory.
+- Pausing the Android app saves active chunks and updates `level.dat`, including `level.dat_old` backup rotation.
+- Player position, motion, rotation, fall distance, health and grounded state are written to the legacy Player compound.
+- Unknown Player and chunk NBT fields are retained when supported data is updated, rather than being discarded.
 
-The Android controls now drive Rust player simulation at a fixed 20 Hz tick:
-- Hold the directional pad to walk relative to view yaw.
+Default Android world location:
+
+```
+getFilesDir()/worlds/AlphaWorld
+```
+
+The storage layout is designed for Alpha-style compatibility, but a round-trip test with real user-owned Alpha 1.2.6 worlds is still needed before claiming full save compatibility. The current Android inventory is persisted separately in app `SharedPreferences`; it is **not yet stored in the world's Player NBT Inventory list**.
+
+## Blocks, metadata, collision and lighting
+
+- Legacy numeric block IDs are represented in Rust, including preservation of unknown raw IDs in chunk data.
+- Four-bit block metadata is loaded, retained and saved through the legacy chunk format.
+- Collision uses local AABB shapes selected by block ID and metadata for supported slabs, stairs, farmland, pressure plates, snow layers, cactus, fences, soul sand and orientation-dependent doors.
+- Player collision resolves movement against block shapes on the Y, X and Z axes, with a 0.5-block step attempt.
+- Sky light and emitted block light propagate through six neighbours with per-block opacity attenuation.
+- Lighting crosses boundaries between loaded chunks, and the renderer uses cached per-block light values when building chunk meshes.
+- Breaking and placing blocks trigger mesh updates and loaded-area lighting recalculation.
+
+Remaining block-engine work includes incremental rather than full-area relighting, complete source-verified shapes for every special block/tile entity, and handling light data across unloaded chunks.
+
+## Player and gameplay
+
+The Android client drives Rust player simulation at a fixed **20 ticks per second**.
+
+Implemented controls and behaviour:
+
+- Hold the directional pad to move relative to camera yaw.
 - Hold Jump to jump.
-- Drag the world view to look around; pinch to adjust camera distance.
-- The player body is 0.6 × 1.8 blocks, with eye offset 1.62.
-- Gravity, jump impulse, air/ground drag and fluid movement are implemented. Ground acceleration now uses the support block's Alpha slipperiness (`0.6` normally, `0.98` for ice), with the legacy `0.16277136 / friction³` acceleration factor.
-- Collision resolution clips motion against solid block AABBs on Y, X, then Z; a 0.5-block step attempt is included. Water drag is `0.8`, lava drag is `0.5`, and both apply the legacy `0.02` downward acceleration.
-- Landing calculates first-pass fall damage as `ceil(fallDistance - 3)` and subtracts it from player health. Position, velocity, rotation, fall distance, health and grounded state are saved in the legacy Player compound.
+- Drag the world view to rotate the camera; pinch to change camera distance.
+- Double-tap to reset camera orientation.
+- Player dimensions are 0.6×1.8 blocks, with a 1.62-block eye offset.
+- Gravity, jumping, ground/air drag, water/lava detection and first-pass fluid movement.
+- Ground acceleration uses the support block's slipperiness (0.6 normally, 0.98 on ice) and the Alpha-style acceleration factor.
+- BREAK and PLACE controls raycast up to five blocks. The target ray checks supported collision AABBs and metadata.
+- BREAK removes the targeted non-bedrock block.
+- PLACE uses the selected hotbar block and only consumes one item after a successful placement.
+- A live FPS counter is displayed in the Android HUD.
 
-Touch gameplay includes a larger directional pad, jump, camera drag/pinch zoom, double-tap camera reset, and multi-touch-safe held movement controls. Dedicated BREAK and PLACE controls raycast up to five blocks; the selection ray checks block collision AABBs and metadata, BREAK removes the targeted non-bedrock block, and PLACE currently inserts stone into the adjacent air cell. Both actions rebuild chunk meshes and recalculate loaded-area lighting. A live FPS counter is shown in the Android HUD.
+The renderer supports a third-person player model using the included `char.png` skin, plus a first-person arm and held-block display when the camera is close.
 
-Remaining player work includes water/lava swimming and buoyancy, ladder climbing, knockback, entity interactions/collision, health HUD/death/respawn, selectable hotbar items, and full tick-by-tick comparison against the original client.
+The current movement/physics implementation is still a first pass. Water/lava swimming and buoyancy, ladder climbing, knockback, entity collisions/interactions, complete health HUD/death/respawn behaviour and tick-by-tick comparisons against the original client remain to be implemented or verified.
 
-## Texture atlas
+## Inventory and hotbar
 
-The block atlas is a 256 × 256 PNG split into 16 × 16 pixel cells. The renderer currently maps supported blocks using texture indices checked against the Alpha 1.2.6 block definitions: common terrain blocks, ores, logs/leaves, selected building blocks, snow/ice, water and lava.
+The Android interface currently provides:
 
-This mapping is not yet exhaustive. The renderer now draws crossed double-sided plant quads, fractional AABB models for slabs, stairs, doors, ladders, rails, fences, cactus, pressure plates, snow layers and torches, and rotates log end-grain textures using legacy axis metadata. Source-verified corrections include TNT top/bottom/side cells (9/10/8), bookshelf top/bottom/sides (4/4/35), redstone ore (51), mob spawner (65), and furnace base faces. Furnace front orientation, exact fence connections, door hinge/open geometry, signs, chests, and several metadata-dependent faces remain pending. The atlas still needs a per-cell visual audit.
+- A **36-slot** inventory grid arranged as six columns by six rows.
+- A **nine-slot** hotbar displayed at the bottom of the screen.
+- Textured item icons extracted from the block atlas.
+- Stack counts and a visible selected-slot highlight.
+- Selection of hotbar slots and swapping items between the main inventory and the selected hotbar slot.
+- A creative-style starter set of block stacks.
+- Placement of the currently selected block; the stack count decreases only when placement succeeds.
+- Local persistence of slot contents, stack counts and the selected hotbar slot using Android `SharedPreferences`.
 
-## Android renderer
+This is an initial creative-style block inventory, not the complete original Alpha inventory/survival system. Item drops, collecting items from the world, death drops, world-NBT inventory storage, crafting recipes and survival inventory rules are not implemented yet.
 
-- Rust world and player state are accessed through JNI.
-- OpenGL ES 2.0 renderer uploads the block atlas and each active chunk mesh to GPU VBOs.
-- The active area is a 5 × 5 chunk square around the player.
-- Chunks are loaded/generated and saved while streaming.
-- Renderer uses frustum AABB checks, alpha blending and a perspective follow camera.
-- Touch controls include a larger directional pad, press-state feedback, jump, camera drag/zoom, BREAK and PLACE actions.
-- A live FPS counter is displayed in the top-right HUD.
-- Both ARMv7 (armeabi-v7a) and ARM64 (arm64-v8a) libraries are packaged.
+## Textures and block rendering
+
+- The block atlas is a 256×256 PNG divided into 16×16-pixel cells.
+- Supported terrain, ore, log/leaf, building and selected liquid/block textures are mapped using checked Alpha atlas indices.
+- Different faces can use different texture cells for blocks such as grass, logs, TNT, bookshelves and furnaces.
+- The mesh builder supports exposed-face culling, per-vertex light, crossed double-sided plant quads and fractional geometry for selected slabs, stairs, doors, ladders, rails, fences, cactus, pressure plates, snow layers and torches.
+- Log end-grain orientation uses legacy axis metadata.
+- The Android client also loads the classic `char.png` player skin and renders the player/held item.
+
+Rendering coverage is incomplete. Furnace front orientation, exact fence connections, door hinge/open-state geometry, signs, chests, some metadata-dependent faces and several tile entities need further source-level verification. The atlas still needs a complete per-cell visual audit. Animated fluids, particles, block-breaking progress and sound are not implemented.
+
+## Android renderer and performance architecture
+
+- Rust owns world data, generation, player physics, collision, lighting, storage and CPU chunk meshing.
+- Android Java code provides the UI, touch input and OpenGL ES 2.0 renderer.
+- JNI transfers player/world state and chunk mesh data between Android and Rust.
+- The renderer uploads active chunk meshes to GPU VBOs and uses chunk-frustum culling.
+- The active streaming area is currently a 5×5 chunk square around the player.
+- Chunk mesh generation runs on a worker so CPU mesh building does not need to hold up the OpenGL frame loop or fixed-rate player tick.
+- The Android build packages both ARMv7 (`armeabi-v7a`) and ARM64 (`arm64-v8a`) native libraries.
 
 ## Build
 
-Rust checks:
-~~~sh
+### Requirements
+
+- Rust stable toolchain
+- Android SDK and NDK
+- JDK 17
+- Gradle 8.9
+- `cargo-ndk`
+
+### Rust checks
+
+```sh
 cargo fmt --all -- --check
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
-~~~
+```
 
-Android native libraries:
-~~~sh
+### Build Android native libraries
+
+```sh
 cargo install cargo-ndk --locked
 cargo ndk -t armeabi-v7a -t arm64-v8a -o android/app/src/main/jniLibs build --release
-~~~
+```
 
-APK:
-~~~sh
+### Build the debug APK
+
+```sh
 cd android
 gradle --no-daemon :app:assembleDebug
-~~~
+```
 
-GitHub Actions cross-compiles the Rust library, builds the Android debug APK and uploads kix-craft-android-debug.
+GitHub Actions runs Rust formatting, tests, Clippy and Android target checks, then builds the Android debug APK and uploads the `kix-craft-android-debug` artifact.
 
-## Known gaps
+## Known gaps and next milestones
 
-- Exact world parity has not yet been proven by differential tests against the original Alpha 1.2.6 client. Known original seeds and chunk/block dumps are still needed to verify terrain, biome boundaries, feature RNG draw counts and cross-chunk structures.
-- The final biome snow-cover pass and several specialized/rare population rules still need source-level verification.
-- Block rendering coverage is incomplete. Several special blocks still use fallback geometry or textures; fence connections, door hinge/open-state geometry, signs, chests and some metadata-dependent faces need more exact models.
-- Animated fluids, particles, block breaking progress, item drops and sound are not implemented.
-- Player environment work remains: water/lava swimming and buoyancy, ladders, knockback, entity interactions/collision, health HUD/death/respawn and selectable hotbar items.
-- Survival systems such as inventory, crafting, mobs, menus and sound remain incomplete.
+- **Reference parity:** differential comparison with original Alpha 1.2.6 seeds, chunk data, feature RNG draw counts, biome boundaries and tick behaviour.
+- **Inventory integration:** move inventory state from app preferences into the world's legacy Player NBT data and support correct save/load per world.
+- **Items and survival:** block drops, item entities, pickup, stack merging, death drops, health HUD, death and respawn.
+- **Crafting:** crafting grid, recipes, crafting table interactions and item transformation rules.
+- **Entities:** passive/hostile mobs, AI, movement, collision, damage and drops.
+- **Player environment:** complete water/lava swimming and buoyancy, ladders, knockback and environmental interactions.
+- **Block fidelity:** complete block registry coverage, metadata-aware rendering, exact special-block shapes, signs, chests and tile entities.
+- **Lighting and rendering:** incremental lighting updates, unloaded-chunk light handling, animated fluids, particles and breaking progress.
+- **Audio and interface:** sound effects, music, menus and remaining in-game HUD elements.
 
-The current generator is deterministic for a given seed, but deterministic output alone is not evidence of exact Alpha seed parity. Compare generated chunks, saved worlds, collision and game ticks against the reference client before claiming a 1:1 recreation.
+## Compatibility statement
+
+KIX Craft is an independent implementation targeting Minecraft Java Alpha v1.2.6. It is not an official Mojang/Microsoft product and does not currently claim complete 1:1 compatibility.
+
+The project should only claim exact parity after reproducible comparisons against the original client for world generation, saved-world round trips, block metadata/rendering, collision and game-tick behaviour.
