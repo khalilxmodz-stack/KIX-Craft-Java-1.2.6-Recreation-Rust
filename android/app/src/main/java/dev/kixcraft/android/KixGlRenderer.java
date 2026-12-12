@@ -601,7 +601,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         appendBox(builder, 0.0f, 0.0f, 0.0f, 0.0f,
                 0.20f, -0.58f, 0.52f,
                 0.52f, -0.26f, 0.88f, uv);
-        return builder.toArray();
+        return tintHeldBlock(builder.toArray());
     }
 
     private float[][] blockFaceUvs(int blockId, int fallbackTile) {
@@ -713,7 +713,30 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         float[][] uv = blockFaceUvs(selectedBlockId, selectedBlockTile);
         appendBox(builder, px, py, pz, yawRadians,
                 0.38f, 0.83f, 0.12f, 0.64f, 1.09f, 0.38f, uv);
-        return builder.toArray();
+        return tintHeldBlock(builder.toArray());
+    }
+
+    private float[] tintHeldBlock(float[] vertices) {
+        for (int vertex = 0; vertex < vertices.length / FLOATS_PER_VERTEX; vertex++) {
+            int face = vertex / 6;
+            float red = 1.0f;
+            float green = 1.0f;
+            float blue = 1.0f;
+            if (selectedBlockId == 18) {
+                red = 135.0f / 255.0f;
+                green = 215.0f / 255.0f;
+                blue = 105.0f / 255.0f;
+            } else if (selectedBlockId == 2 && face == 4) {
+                red = 150.0f / 255.0f;
+                green = 225.0f / 255.0f;
+                blue = 85.0f / 255.0f;
+            }
+            int offset = vertex * FLOATS_PER_VERTEX + 6;
+            vertices[offset] = red;
+            vertices[offset + 1] = green;
+            vertices[offset + 2] = blue;
+        }
+        return vertices;
     }
 
     private void appendBox(
