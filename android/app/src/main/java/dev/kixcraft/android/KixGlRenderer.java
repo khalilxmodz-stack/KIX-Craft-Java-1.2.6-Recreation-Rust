@@ -397,7 +397,9 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         while (!pendingChunkMeshes.isEmpty()) {
             long key = pendingChunkMeshes.removeFirst();
             pendingChunkKeys.remove(key);
-            if (!activeChunkKeys.contains(key) || gpuChunkMeshes.containsKey(key)) {
+            boolean dirtyMesh = chunkRevisions.getOrDefault(key, 0) > 0;
+            if (!activeChunkKeys.contains(key)
+                    || (gpuChunkMeshes.containsKey(key) && !dirtyMesh)) {
                 continue;
             }
 
