@@ -1297,13 +1297,7 @@ fn carve_lake(
                         block_at_world(world, world_x, above_y, world_z).light_opacity() == 0
                     });
                     if sky_visible {
-                        set_global_world(
-                            world,
-                            world_x,
-                            world_y - 1,
-                            world_z,
-                            BlockId::GRASS,
-                        );
+                        set_global_world(world, world_x, world_y - 1, world_z, BlockId::GRASS);
                     }
                 }
             }
@@ -1438,13 +1432,7 @@ fn carve_dungeon(
         }
     }
     let _spawner_mob = random.next_int(4);
-    set_global_world(
-        world,
-        center_x,
-        center_y,
-        center_z,
-        BlockId::MOB_SPAWNER,
-    );
+    set_global_world(world, center_x, center_y, center_z, BlockId::MOB_SPAWNER);
     true
 }
 
