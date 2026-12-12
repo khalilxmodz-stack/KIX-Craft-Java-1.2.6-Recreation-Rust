@@ -437,10 +437,7 @@ fn stream_world_to(center: ChunkPos) -> Result<(ChunkPos, Vec<i32>), String> {
     let stale_chunks: Vec<_> = world_snapshot
         .chunk_positions()
         .filter(|position| {
-            position.x < min_x
-                || position.x > max_x
-                || position.z < min_z
-                || position.z > max_z
+            position.x < min_x || position.x > max_x || position.z < min_z || position.z > max_z
         })
         .filter_map(|position| {
             world_snapshot
