@@ -32,10 +32,10 @@ Exact parity is not claimed yet. Missing or approximate pieces include the compl
 
 - Chunk `Level.Data` nibbles are loaded, retained and written back through the legacy GZip/NBT chunk store.
 - Collision selects local AABB shapes using block ID and four-bit metadata for slabs, stairs, farmland, pressure plates, snow layers, cactus, fences, soul sand and orientation-dependent doors.
-- Alpha block light sources are written into the `BlockLight` nibble array. Sky light and block light are propagated through six neighbours with per-block opacity attenuation, including loaded chunk boundaries.
-- Lighting is calculated once for a save/stream batch rather than recalculated separately for every chunk.
+- Sky light and emitted block light are propagated through six neighbours with per-block opacity attenuation, including loaded chunk boundaries. The renderer now consumes the cached per-block light values when building chunk meshes.
+- Breaking or placing a block immediately recomputes lighting for the loaded area; saved `SkyLight` and `BlockLight` arrays are refreshed again when the world is saved or streamed.
 
-Remaining work includes a source-verified shape for every special block and tile entity, block updates that trigger incremental relighting, and light data for unloaded chunks.
+Remaining work includes incremental (rather than full-area) relighting, a source-verified render shape for every special block and tile entity, and light data for unloaded chunks.
 
 ## Player and collision
 
@@ -48,7 +48,9 @@ The Android controls now drive Rust player simulation at a fixed 20 Hz tick:
 - Collision resolution clips motion against solid block AABBs on Y, X, then Z; a 0.5-block step attempt is included. Water drag is `0.8`, lava drag is `0.5`, and both apply the legacy `0.02` downward acceleration.
 - Landing calculates first-pass fall damage as `ceil(fallDistance - 3)` and subtracts it from player health. Position, velocity, rotation, fall distance, health and grounded state are saved in the legacy Player compound.
 
-Remaining player work includes water-swim controls, ladders, knockback, partial block hitboxes, entity collision, health HUD/death/respawn, block breaking/placing, and full tick-by-tick comparison against the original client.
+Touch gameplay now includes dedicated BREAK and PLACE controls. The current action ray selects a target up to five blocks away; BREAK removes the targeted non-bedrock block and PLACE currently inserts stone into the adjacent air cell. Both actions refresh chunk meshes and lighting. A live FPS counter is shown in the Android HUD.
+
+Remaining player work includes water-swim controls, ladders, knockback, partial block hitboxes, entity collision, health HUD/death/respawn, selectable hotbar items, and full tick-by-tick comparison against the original client.
 
 ## Texture atlas
 
@@ -63,6 +65,8 @@ This mapping is not yet exhaustive. Dedicated shapes and correct face mapping fo
 - The active area is a 5 × 5 chunk square around the player.
 - Chunks are loaded/generated and saved while streaming.
 - Renderer uses frustum AABB checks, alpha blending and a perspective follow camera.
+- Touch controls include a larger directional pad, press-state feedback, jump, camera drag/zoom, BREAK and PLACE actions.
+- A live FPS counter is displayed in the top-right HUD.
 - Both ARMv7 (armeabi-v7a) and ARM64 (arm64-v8a) libraries are packaged.
 
 ## Build
@@ -91,7 +95,7 @@ GitHub Actions cross-compiles the Rust library, builds the Android debug APK and
 ## Known gaps
 
 - Complete later Alpha population stage and differential tests of generated chunks against the original client.
-- Block-light source levels are now written to the legacy `BlockLight` nibble array for lava, torch, fire, lit furnace, glowing redstone ore, redstone torch, glowstone, portal and jack-o-lantern. Spatial light propagation and attenuation are still missing.
+- Source-matched block models and metadata-dependent render orientation are still incomplete; the current renderer retains cube geometry for many special blocks.
 - Full block registry rendering, non-cube models, animated fluids and particles.
 - Player environment details: water/lava immersion behaviour, ladder climbing, fall damage, item/entity interactions.
 - Complete survival rules, inventory/crafting, mobs, UI and sound.
