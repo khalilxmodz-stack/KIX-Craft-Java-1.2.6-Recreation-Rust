@@ -357,9 +357,14 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
             throw new IllegalStateException("Rust returned an invalid chunk coordinate array");
         }
 
+        Set<Long> previousActiveChunks = new HashSet<>(activeChunkKeys);
         activeChunkKeys.clear();
         for (int index = 0; index < positions.length; index += 2) {
             activeChunkKeys.add(chunkKey(positions[index], positions[index + 1]));
+        }
+        if (!previousActiveChunks.equals(activeChunkKeys)) {
+            // Ignore an in-flight result captured for chunks that have just streamed out.
+            meshGeneration++;
         }
 
         Set<Long> stale = new HashSet<>(gpuChunkMeshes.keySet());
@@ -448,7 +453,16 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         }
 
         float[] vertices = result.vertices;
-        if (vertices == null || vertices.length == 0) {
+        if (vertices == null) {
+            return;
+        }
+        if (vertices.length == 0) {
+            // A chunk that has become empty must stop drawing its previous geometry.
+            ChunkGpuMesh previous = gpuChunkMeshes.remove(result.key);
+            if (previous != null) {
+                int[] oldBuffer = {previous.vertexBuffer};
+                GLES20.glDeleteBuffers(1, oldBuffer, 0);
+            }
             return;
         }
         if (vertices.length % FLOATS_PER_VERTEX != 0) {
