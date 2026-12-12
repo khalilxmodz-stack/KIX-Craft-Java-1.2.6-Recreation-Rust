@@ -1133,8 +1133,16 @@ mod player_tag_tests {
         assert!(super::chunk_within_window(ChunkPos::new(13, -7), center, 1));
         assert!(super::chunk_within_window(ChunkPos::new(12, -8), center, 1));
         assert!(super::chunk_within_window(ChunkPos::new(13, -8), center, 1));
-        assert!(!super::chunk_within_window(ChunkPos::new(14, -7), center, 1));
-        assert!(!super::chunk_within_window(ChunkPos::new(12, -9), center, 1));
+        assert!(!super::chunk_within_window(
+            ChunkPos::new(14, -7),
+            center,
+            1
+        ));
+        assert!(!super::chunk_within_window(
+            ChunkPos::new(12, -9),
+            center,
+            1
+        ));
     }
 
     #[test]
