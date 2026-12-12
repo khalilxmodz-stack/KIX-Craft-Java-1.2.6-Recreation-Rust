@@ -773,7 +773,7 @@ impl WorldGenerator {
                 tree_count += base_count + 5;
             }
             BiomeKind::SeasonalForest => tree_count += base_count + 2,
-            BiomeKind::Desert | BiomeKind::IceDesert | BiomeKind::Plains => tree_count -= 20,
+            BiomeKind::Desert | BiomeKind::Tundra | BiomeKind::Plains => tree_count -= 20,
             _ => {}
         }
 
@@ -930,7 +930,7 @@ fn grow_alpha_oak_tree(
         for leaf_x in x - radius..=x + radius {
             for leaf_z in z - radius..=z + radius {
                 let is_corner = (leaf_x - x).abs() == radius && (leaf_z - z).abs() == radius;
-                if is_corner && offset != 0 && random.next_int(2) == 0 {
+                if is_corner && (random.next_int(2) == 0 || offset == 0) {
                     continue;
                 }
                 let existing = block_at(chunk, position, leaf_x, leaf_y, leaf_z);
@@ -1463,6 +1463,7 @@ fn carve_clay(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn carve_ore_vein(
     chunk: &mut Chunk,
     position: ChunkPos,

@@ -47,9 +47,9 @@ impl ChunkMesh {
         let mut output = Vec::with_capacity(self.vertices.len() * 6);
         for vertex in &self.vertices {
             output.extend_from_slice(&[
-                vertex.position[0] as f32,
-                vertex.position[1] as f32,
-                vertex.position[2] as f32,
+                vertex.position[0],
+                vertex.position[1],
+                vertex.position[2],
                 vertex.uv[0],
                 vertex.uv[1],
                 f32::from(vertex.shade) / 255.0,
@@ -373,6 +373,7 @@ fn append_face(
     );
 }
 
+#[allow(clippy::too_many_arguments)]
 fn append_aabb_face(
     mesh: &mut ChunkMesh,
     x: i32,
@@ -698,7 +699,7 @@ mod tests {
 
         assert_eq!(packed.len(), mesh.vertex_count() * 6);
         assert_eq!(packed.len(), 36 * 6);
-        assert_eq!(packed[0], mesh.vertices[0].position[0] as f32);
+        assert_eq!(packed[0], mesh.vertices[0].position[0]);
         assert_eq!(packed[3], mesh.vertices[0].uv[0]);
         assert_eq!(packed[5], 1.0);
     }
