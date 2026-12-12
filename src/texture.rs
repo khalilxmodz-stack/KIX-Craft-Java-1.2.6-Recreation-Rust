@@ -1,7 +1,8 @@
 //! Embedded PNG textures, RGBA decoding, and grid-based texture atlases.
 //!
-//! The atlas uses top-left image coordinates. UV values returned here use the same top-left
-//! convention; a graphics backend can flip V when uploading to a bottom-left-origin API.
+//! The atlas uses top-left image coordinates. UV values returned here use the same convention.
+//! A backend that uploads top-to-bottom bitmap rows directly (as Android GLUtils does) must not
+//! flip V. A backend that explicitly reverses the rows should flip V exactly once.
 
 use std::collections::BTreeMap;
 use std::fmt;
