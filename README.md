@@ -1,6 +1,6 @@
-# KIX Craft — Minecraft Java Alpha v1.2.6 Recreation
+# RMC — Minecraft Java Alpha v1.2.6 Recreation
 
-An independent Rust-based recreation project targeting **Minecraft Java Alpha v1.2.6**, with Android as the primary platform. The Android client renders and plays in a Rust-generated world through JNI and OpenGL ES 2.0.
+RMC is an independent Rust-based recreation project targeting **Minecraft Java Alpha v1.2.6**, with Android as the primary platform. The Android client renders and plays in a Rust-generated world through JNI and OpenGL ES 2.0.
 
 > **Project status:** A playable technical foundation is in place: seeded terrain and feature generation, legacy-style world storage, chunk streaming, player movement and collision, block interaction, lighting, textured rendering, and a creative-style inventory. This is still an active recreation project—not a complete or proven tick-for-tick equivalent of the original Alpha 1.2.6 client.
 
@@ -12,7 +12,9 @@ An independent Rust-based recreation project targeting **Minecraft Java Alpha v1
 - Alpha-style GZip-compressed NBT world/chunk storage.
 - Player movement, jumping, collision, camera controls, block breaking and block placement.
 - Block and sky-light propagation with per-block attenuation.
-- Textured block atlas, selected non-cubic block models, player skin/model, first-person arm and held-block rendering.
+- Textured block atlas, selected non-cubic block models, player skin/model and first-person held-block rendering (without a visible first-person arm).
+- RMC title screen with world entry and persistent settings for UI volume, look sensitivity and render distance.
+- First-pass Alpha-inspired passive and hostile mob models/animations using the original 64×32 mob textures.
 - 36-slot creative-style inventory, nine-slot hotbar, selectable block placement and local inventory persistence.
 - ARMv7 and ARM64 Android native library targets.
 
@@ -83,7 +85,7 @@ Implemented controls and behaviour:
 - PLACE uses the selected hotbar block and only consumes one item after a successful placement.
 - A live FPS counter is displayed in the Android HUD.
 
-The renderer supports a third-person player model using the included `char.png` skin, plus a first-person arm and held-block display when the camera is close.
+The renderer supports a third-person player model using the included `char.png` skin, plus a first-person held-block display when the camera is close. The first-person arm is intentionally hidden.
 
 The current movement/physics implementation is still a first pass. Water/lava swimming and buoyancy, ladder climbing, knockback, entity collisions/interactions, complete health HUD/death/respawn behaviour and tick-by-tick comparisons against the original client remain to be implemented or verified.
 
@@ -119,7 +121,7 @@ Rendering coverage is incomplete. Furnace front orientation, exact fence connect
 - Android Java code provides the UI, touch input and OpenGL ES 2.0 renderer.
 - JNI transfers player/world state and chunk mesh data between Android and Rust.
 - The renderer uploads active chunk meshes to GPU VBOs and uses chunk-frustum culling.
-- The active streaming area is currently a 5×5 chunk square around the player.
+- The active streaming area is user-selectable: 5×5, 7×7 or 9×9 chunks around the player.
 - Chunk mesh generation runs on a worker so CPU mesh building does not need to hold up the OpenGL frame loop or fixed-rate player tick.
 - The Android build packages both ARMv7 (`armeabi-v7a`) and ARM64 (`arm64-v8a`) native libraries.
 
@@ -155,7 +157,30 @@ cd android
 gradle --no-daemon :app:assembleDebug
 ```
 
-GitHub Actions runs Rust formatting, tests, Clippy and Android target checks, then builds the Android debug APK and uploads the `kix-craft-android-debug` artifact.
+GitHub Actions runs Rust formatting, tests, Clippy and Android target checks, then builds the Android debug APK and uploads the `rmc-android-debug` artifact.
+
+## RMC menu and settings
+
+RMC opens to a title menu instead of entering the world immediately.
+
+- **Singleplayer / Enter World** opens the existing saved world at `worlds/AlphaWorld`.
+- **Settings** provides a UI volume slider, look sensitivity and render distance.
+- Options are stored in Android `SharedPreferences` under `rmc_options`.
+- Render distance maps to a 5×5, 7×7 or 9×9 chunk streaming window. The renderer scales fog and its far plane with the selected radius; the new value takes effect on the next world entry.
+- The volume slider currently controls menu/interface confirmation tones. Full world, mob and music audio has not been implemented yet.
+- Back from gameplay saves the world and returns to the title menu.
+
+## Alpha mob foundation
+
+The Android renderer now contains first-pass Alpha-inspired models and lightweight client-side behaviour for:
+
+- Passive overworld mobs: **Sheep, Pig, Cow and Chicken**.
+- Hostile overworld mobs: **Creeper, Zombie, Skeleton, Spider and Slime**.
+- Alpha mob textures are combined into `texture/mob/alpha_mobs.png` (1024×32) from the original 64×32 mob texture files. Models use cuboid geometry, classic per-face texture regions, and separate limb/leg gait animation.
+- Passive mobs wander and move away from a nearby player. Hostile mobs activate and pursue the player at night in this early simulation.
+- Ghast and PigZombie texture/model slots are reserved in the atlas for a future Nether dimension; they are not naturally spawned because the current world has no Nether dimension.
+
+**Entity parity is not complete.** These are client-side prototypes: entity state is not saved to world NBT, and complete Alpha pathfinding, block/entity collision, combat, health/damage, skeleton arrows, creeper explosions, slime splitting, breeding, drops, sounds, fire/weather effects and natural-spawn rules are not implemented or validated against the original client. The current AI is intentionally a lightweight foundation, not a claim of complete original mob behaviour.
 
 ## Known gaps and next milestones
 
@@ -163,15 +188,15 @@ GitHub Actions runs Rust formatting, tests, Clippy and Android target checks, th
 - **Inventory integration:** move inventory state from app preferences into the world's legacy Player NBT data and support correct save/load per world.
 - **Items and survival:** block drops, item entities, pickup, stack merging, death drops, health HUD, death and respawn.
 - **Crafting:** crafting grid, recipes, crafting table interactions and item transformation rules.
-- **Entities:** passive/hostile mobs, AI, movement, collision, damage and drops.
+- **Entities:** save/load mob state in world NBT, then complete Alpha collision, pathfinding, combat, damage, drops, breeding and source-verified spawn rules.
 - **Player environment:** complete water/lava swimming and buoyancy, ladders, knockback and environmental interactions.
 - **Block fidelity:** complete block registry coverage, metadata-aware rendering, exact special-block shapes, signs, chests and tile entities.
 - **Lighting and rendering:** incremental lighting updates, unloaded-chunk light handling, animated fluids, particles and breaking progress.
-- **Audio and interface:** sound effects, music, menus and remaining in-game HUD elements.
+- **Audio and interface:** world/music/mob sounds, volume routing, more menu/world slots and remaining in-game HUD elements.
 
 ## Compatibility statement
 
-KIX Craft is an independent implementation targeting Minecraft Java Alpha v1.2.6. It is not an official Mojang/Microsoft product and does not currently claim complete 1:1 compatibility.
+RMC is an independent implementation targeting Minecraft Java Alpha v1.2.6. It is not an official Mojang/Microsoft product and does not currently claim complete 1:1 compatibility.
 
 The project should only claim exact parity after reproducible comparisons against the original client for world generation, saved-world round trips, block metadata/rendering, collision and game-tick behaviour.
 
@@ -181,7 +206,7 @@ The Android client now includes a small dropped-block item entity loop:
 - Blocks can be thrown forward from the selected hotbar slot and appear as spinning, textured 3D cubes.
 - Dropped items use gravity, a short bounce, drag and a 40-tick pickup delay, then merge into an existing stack or an empty inventory slot.
 - Block edits schedule an urgent chunk mesh rebuild using the last coherent light snapshot; propagated lighting is refreshed separately on a worker.
-- The active streaming window is now 7×7 chunks, with a longer fog range.
+- The render-distance window can be selected in settings (5×5, 7×7 or 9×9 chunks), with fog scaled to the selected range.
 - Side-face atlas UVs are oriented per face, with a regression test for upright vertical textures.
 
 These are new gameplay foundations and still require in-device playtesting against Alpha 1.2.6 for visual and tick-level parity.
@@ -193,6 +218,6 @@ These are new gameplay foundations and still require in-device playtesting again
 - Chunk streaming begins one outer chunk earlier and mesh generation prioritizes nearby chunks in the player's viewing direction to reduce visible pop-in.
 - Chunk and dynamic-model uploads reuse direct buffers to reduce repeated native-memory allocation.
 - A persisted 24,000-tick day/night cycle changes sky/fog colour and world brightness from dawn through night.
-- A small client-side sheep population uses the Alpha 64×32 `sheep.png` and `sheep_fur.png` textures, spawns on clear grass surfaces, and wanders over nearby terrain.
+- Alpha-style mob textures are packed into `texture/mob/alpha_mobs.png`, a 1024×32 atlas assembled from the original 64×32 mob textures. Sheep body/head proportions and the four-leg gait have been rebuilt around Alpha-style cuboids and UV mapping.
 
-The sheep are currently lightweight client-side entities: their positions and AI are not yet saved in world entity NBT, and breeding, shearing and drops are not implemented.
+See **Alpha mob foundation** below for the current entity coverage and limitations.
