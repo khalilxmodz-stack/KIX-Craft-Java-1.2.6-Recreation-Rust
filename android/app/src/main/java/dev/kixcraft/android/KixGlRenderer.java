@@ -61,6 +61,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
     private final Context context;
     private final String savePath;
     private final Map<Long, ChunkGpuMesh> gpuChunkMeshes = new HashMap<>();
+    private final Map<Long, Integer> chunkRevisions = new HashMap<>();
     private final ArrayDeque<Long> pendingChunkMeshes = new ArrayDeque<>();
     private final Set<Long> pendingChunkKeys = new HashSet<>();
     private final Set<Long> activeChunkKeys = new HashSet<>();
@@ -114,15 +115,39 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
     }
 
     boolean breakTargetedBlock() {
-        boolean changed = NativeWorld.nativeBreakBlock();
-        if (changed) rebuildAllChunkMeshes();
-        return changed;
+        return markChunkMeshesDirty(NativeWorld.nativeBreakBlock());
     }
 
     boolean placeTargetedBlock() {
-        boolean changed = NativeWorld.nativePlaceBlock();
-        if (changed) rebuildAllChunkMeshes();
+        return markChunkMeshesDirty(NativeWorld.nativePlaceBlock());
+    }
+
+    private boolean markChunkMeshesDirty(int[] positions) {
+        if (positions == null || positions.length == 0 || positions.length % 2 != 0) {
+            return false;
+        }
+        boolean changed = false;
+        for (int index = 0; index < positions.length; index += 2) {
+            long key = chunkKey(positions[index], positions[index + 1]);
+            if (!activeChunkKeys.contains(key)) {
+                continue;
+            }
+            int revision = chunkRevisions.getOrDefault(key, 0) + 1;
+            chunkRevisions.put(key, revision);
+            queueChunkMesh(key);
+            changed = true;
+        }
         return changed;
+    }
+
+    private void queueChunkMesh(long key) {
+        if (activeChunkKeys.contains(key)
+                && !gpuChunkMeshes.containsKey(key)
+                || activeChunkKeys.contains(key) && chunkRevisions.getOrDefault(key, 0) > 0) {
+            if (pendingChunkKeys.add(key)) {
+                pendingChunkMeshes.addLast(key);
+            }
+        }
     }
 
     private void rebuildAllChunkMeshes() {
@@ -134,6 +159,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         pendingChunkMeshes.clear();
         pendingChunkKeys.clear();
         activeChunkKeys.clear();
+        chunkRevisions.clear();
         meshGeneration++;
         completedMesh = null;
         int[] positions = NativeWorld.nativeGetChunkPositions();
@@ -203,6 +229,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         pendingChunkMeshes.clear();
         pendingChunkKeys.clear();
         activeChunkKeys.clear();
+        chunkRevisions.clear();
         meshGeneration++;
         completedMesh = null;
 
@@ -340,6 +367,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
             ChunkGpuMesh old = gpuChunkMeshes.remove(key);
             int[] buffer = {old.vertexBuffer};
             GLES20.glDeleteBuffers(1, buffer, 0);
+            chunkRevisions.remove(key);
         }
 
         // Upload the player's current chunk first, then work outwards so the nearby
@@ -351,10 +379,8 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
                         continue;
                     }
                     long key = chunkKey(currentChunkX + dx, currentChunkZ + dz);
-                    if (activeChunkKeys.contains(key)
-                            && !gpuChunkMeshes.containsKey(key)
-                            && pendingChunkKeys.add(key)) {
-                        pendingChunkMeshes.addLast(key);
+                    if (activeChunkKeys.contains(key) && !gpuChunkMeshes.containsKey(key)) {
+                        queueChunkMesh(key);
                     }
                 }
             }
@@ -377,6 +403,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
             int chunkX = (int) (key >> 32);
             int chunkZ = (int) key;
             int generation = meshGeneration;
+            int revision = chunkRevisions.getOrDefault(key, 0);
             meshBuildInFlight = true;
 
             // The JNI mesh builder runs on a worker. It snapshots the native chunk data,
@@ -390,7 +417,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
                 } catch (RuntimeException exception) {
                     failure = exception;
                 }
-                completedMesh = new MeshBuildResult(key, generation, vertices, failure);
+                completedMesh = new MeshBuildResult(key, generation, revision, vertices, failure);
             });
             return;
         }
@@ -405,9 +432,11 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         completedMesh = null;
         meshBuildInFlight = false;
 
-        if (result.generation != meshGeneration
-                || !activeChunkKeys.contains(result.key)
-                || gpuChunkMeshes.containsKey(result.key)) {
+        if (result.generation != meshGeneration || !activeChunkKeys.contains(result.key)) {
+            return;
+        }
+        if (result.revision != chunkRevisions.getOrDefault(result.key, 0)) {
+            queueChunkMesh(result.key);
             return;
         }
         if (result.failure != null) {
@@ -437,8 +466,12 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, vertices.length * 4,
                 vertexBuffer, GLES20.GL_STATIC_DRAW);
 
-        gpuChunkMeshes.put(result.key, new ChunkGpuMesh(
+        ChunkGpuMesh previous = gpuChunkMeshes.put(result.key, new ChunkGpuMesh(
                 buffer[0], vertices.length / FLOATS_PER_VERTEX, chunkX, chunkZ));
+        if (previous != null) {
+            int[] oldBuffer = {previous.vertexBuffer};
+            GLES20.glDeleteBuffers(1, oldBuffer, 0);
+        }
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
     }
 
@@ -647,12 +680,15 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
     private static final class MeshBuildResult {
         final long key;
         final int generation;
+        final int revision;
         final float[] vertices;
         final RuntimeException failure;
 
-        MeshBuildResult(long key, int generation, float[] vertices, RuntimeException failure) {
+        MeshBuildResult(
+                long key, int generation, int revision, float[] vertices, RuntimeException failure) {
             this.key = key;
             this.generation = generation;
+            this.revision = revision;
             this.vertices = vertices;
             this.failure = failure;
         }
