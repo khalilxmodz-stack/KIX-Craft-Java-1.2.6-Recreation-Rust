@@ -826,9 +826,7 @@ impl WorldGenerator {
             let z = origin_z + random.next_int(16) as i32 + 8;
             let y = surface_air_height(world, x, z);
             if use_big_tree {
-                // The Alpha big-tree feature seeds its private Random with exactly
-                // one nextLong from the population stream. Its shape port follows next.
-                let _feature_seed = random.next_long();
+                grow_alpha_big_tree(world, &mut random, x, y, z);
             } else {
                 grow_alpha_oak_tree(world, position, &mut random, x, y, z);
             }
@@ -989,6 +987,257 @@ fn grow_alpha_oak_tree(
         }
     }
     true
+}
+
+/// Generates an Alpha-style large tree using the private JavaRandom stream
+/// created from the population stream's nextLong draw.
+fn grow_alpha_big_tree(
+    world: &mut World,
+    population_random: &mut JavaRandom,
+    base_x: i32,
+    base_y: i32,
+    base_z: i32,
+) -> bool {
+    let mut random = JavaRandom::new(population_random.next_long());
+    let mut height_limit = random.next_int(12) as i32 + 5;
+    let leaf_distance_limit = 4;
+    let height_attenuation = 0.618_f64;
+    let branch_slope = 0.381_f64;
+    let scale_width = 1.0_f64;
+    let leaf_density = 1.0_f64;
+
+    if !matches!(
+        block_at_world(world, base_x, base_y - 1, base_z),
+        BlockId::GRASS | BlockId::DIRT
+    ) {
+        return false;
+    }
+
+    let clearance = check_big_tree_line(
+        world,
+        [base_x, base_y, base_z],
+        [base_x, base_y + height_limit - 1, base_z],
+    );
+    if clearance != -1 {
+        if clearance < 6 {
+            return false;
+        }
+        height_limit = clearance;
+    }
+
+    let mut tree_height = (f64::from(height_limit) * height_attenuation) as i32;
+    if tree_height >= height_limit {
+        tree_height = height_limit - 1;
+    }
+
+    let mut max_leaf_nodes =
+        (1.382_f64 + (leaf_density * f64::from(height_limit) / 13.0).powi(2)) as usize;
+    max_leaf_nodes = max_leaf_nodes.max(1);
+
+    let mut leaf_nodes: Vec<[i32; 4]> = Vec::with_capacity(max_leaf_nodes * height_limit as usize);
+    let first_leaf_y = base_y + height_limit - leaf_distance_limit;
+    let trunk_top_y = base_y + tree_height;
+    let mut layer_y = first_leaf_y;
+    let mut layer_index = layer_y - base_y;
+
+    leaf_nodes.push([base_x, first_leaf_y, base_z, trunk_top_y]);
+    layer_y -= 1;
+
+    while layer_index >= 0 {
+        let layer_size = if f64::from(layer_index) < f64::from(height_limit) * 0.3 {
+            -1.618_f32
+        } else {
+            let half = height_limit as f32 / 2.0;
+            let relative = half - layer_index as f32;
+            let radius = if relative == 0.0 {
+                half
+            } else if relative.abs() >= half {
+                0.0
+            } else {
+                (half * half - relative * relative).sqrt()
+            };
+            radius * 0.5
+        };
+
+        if layer_size < 0.0 {
+            layer_y -= 1;
+            layer_index -= 1;
+            continue;
+        }
+
+        for _ in 0..max_leaf_nodes {
+            let radial_distance = scale_width
+                * f64::from(layer_size)
+                * (f64::from(random.next_float()) + 0.328);
+            let angle = f64::from(random.next_float()) * 2.0 * 3.14159;
+            let leaf_x = (radial_distance * angle.sin() + f64::from(base_x) + 0.5) as i32;
+            let leaf_z = (radial_distance * angle.cos() + f64::from(base_z) + 0.5) as i32;
+            let leaf_node = [leaf_x, layer_y, leaf_z];
+            let leaf_top = [leaf_x, layer_y + leaf_distance_limit, leaf_z];
+
+            if check_big_tree_line(world, leaf_node, leaf_top) != -1 {
+                continue;
+            }
+
+            let horizontal_distance = (
+                f64::from((base_x - leaf_x).abs()).powi(2)
+                    + f64::from((base_z - leaf_z).abs()).powi(2)
+            )
+            .sqrt();
+            let branch_drop = horizontal_distance * branch_slope;
+            let branch_y = if f64::from(layer_y) - branch_drop > f64::from(trunk_top_y) {
+                trunk_top_y
+            } else {
+                (f64::from(layer_y) - branch_drop) as i32
+            };
+            let branch_start = [base_x, branch_y, base_z];
+            if check_big_tree_line(world, branch_start, leaf_node) == -1 {
+                leaf_nodes.push([leaf_x, layer_y, leaf_z, branch_y]);
+            }
+        }
+
+        layer_y -= 1;
+        layer_index -= 1;
+    }
+
+    // Leaf clusters are laid down before logs, matching the legacy generator.
+    for node in &leaf_nodes {
+        let [leaf_x, start_y, leaf_z, _branch_y] = *node;
+        for offset_y in 0..leaf_distance_limit {
+            let radius = if offset_y == 0 || offset_y == leaf_distance_limit - 1 {
+                2.0_f64
+            } else {
+                3.0_f64
+            };
+            let extent = (radius + 0.618) as i32;
+            for dx in -extent..=extent {
+                for dz in -extent..=extent {
+                    let distance = (
+                        (f64::from(dx.abs()) + 0.5).powi(2)
+                            + (f64::from(dz.abs()) + 0.5).powi(2)
+                    )
+                    .sqrt();
+                    if distance > radius {
+                        continue;
+                    }
+                    let x = leaf_x + dx;
+                    let y = start_y + offset_y;
+                    let z = leaf_z + dz;
+                    let existing = block_at_world(world, x, y, z);
+                    if existing.is_air() || existing == BlockId::LEAVES {
+                        set_global_world(world, x, y, z, BlockId::LEAVES);
+                    }
+                }
+            }
+        }
+    }
+
+    place_big_tree_line(
+        world,
+        [base_x, base_y, base_z],
+        [base_x, trunk_top_y, base_z],
+    );
+
+    for node in &leaf_nodes {
+        let [leaf_x, leaf_y, leaf_z, branch_y] = *node;
+        if leaf_y - base_y >= (height_limit as f64 * 0.2) as i32 {
+            place_big_tree_line(
+                world,
+                [base_x, branch_y, base_z],
+                [leaf_x, leaf_y, leaf_z],
+            );
+        }
+    }
+    true
+}
+
+/// Returns -1 when the line is clear; otherwise the distance to its first obstruction.
+fn check_big_tree_line(world: &World, from: [i32; 3], to: [i32; 3]) -> i32 {
+    let delta = [
+        to[0] - from[0],
+        to[1] - from[1],
+        to[2] - from[2],
+    ];
+    let mut major_axis = 0;
+    for axis in 1..3 {
+        if delta[axis].abs() > delta[major_axis].abs() {
+            major_axis = axis;
+        }
+    }
+    if delta[major_axis] == 0 {
+        return -1;
+    }
+
+    let other_axes = match major_axis {
+        0 => [2, 1],
+        1 => [0, 2],
+        _ => [0, 1],
+    };
+    let step = delta[major_axis].signum();
+    let ratio_a = f64::from(delta[other_axes[0]]) / f64::from(delta[major_axis]);
+    let ratio_b = f64::from(delta[other_axes[1]]) / f64::from(delta[major_axis]);
+    let end = delta[major_axis] + step;
+    let mut offset = 0;
+
+    while offset != end {
+        let mut point = [0; 3];
+        point[major_axis] = from[major_axis] + offset;
+        point[other_axes[0]] =
+            (f64::from(from[other_axes[0]]) + f64::from(offset) * ratio_a) as i32;
+        point[other_axes[1]] =
+            (f64::from(from[other_axes[1]]) + f64::from(offset) * ratio_b) as i32;
+        let block = block_at_world(world, point[0], point[1], point[2]);
+        if !block.is_air() && block != BlockId::LEAVES {
+            break;
+        }
+        offset += step;
+    }
+    if offset == end { -1 } else { offset.abs() }
+}
+
+/// Places a log line including both endpoints, using the large-tree generator's
+/// dominant-axis interpolation and half-block rounding.
+fn place_big_tree_line(world: &mut World, from: [i32; 3], to: [i32; 3]) {
+    let delta = [
+        to[0] - from[0],
+        to[1] - from[1],
+        to[2] - from[2],
+    ];
+    let mut major_axis = 0;
+    for axis in 1..3 {
+        if delta[axis].abs() > delta[major_axis].abs() {
+            major_axis = axis;
+        }
+    }
+    if delta[major_axis] == 0 {
+        return;
+    }
+
+    let other_axes = match major_axis {
+        0 => [2, 1],
+        1 => [0, 2],
+        _ => [0, 1],
+    };
+    let step = delta[major_axis].signum();
+    let ratio_a = f64::from(delta[other_axes[0]]) / f64::from(delta[major_axis]);
+    let ratio_b = f64::from(delta[other_axes[1]]) / f64::from(delta[major_axis]);
+    let end = delta[major_axis] + step;
+    let mut offset = 0;
+
+    while offset != end {
+        let mut point = [0; 3];
+        point[major_axis] = (f64::from(from[major_axis] + offset) + 0.5).floor() as i32;
+        point[other_axes[0]] = (f64::from(from[other_axes[0]])
+            + f64::from(offset) * ratio_a
+            + 0.5)
+            .floor() as i32;
+        point[other_axes[1]] = (f64::from(from[other_axes[1]])
+            + f64::from(offset) * ratio_b
+            + 0.5)
+            .floor() as i32;
+        set_global_world(world, point[0], point[1], point[2], BlockId::LOG);
+        offset += step;
+    }
 }
 
 fn scatter_alpha_flower(
@@ -1601,6 +1850,38 @@ mod tests {
         assert!((0..16).any(|x| (0..16).any(|z| {
             chunk.get_block(LocalBlockPos::new(x, 68, z).unwrap()) == BlockId::LEAVES
         })));
+    }
+
+    #[test]
+    fn alpha_big_tree_builds_a_trunk_and_leaf_nodes() {
+        let mut world = World::new();
+        let position = ChunkPos::new(0, 0);
+        let mut chunk = Chunk::new(position);
+        for x in 0..16 {
+            for z in 0..16 {
+                chunk.set_block(
+                    LocalBlockPos::new(x, 63, z).expect("valid soil coordinate"),
+                    BlockId::GRASS,
+                );
+            }
+        }
+        world.insert_chunk(chunk);
+        let mut population_random = crate::rng::JavaRandom::new(42);
+        assert!(super::grow_alpha_big_tree(
+            &mut world,
+            &mut population_random,
+            8,
+            64,
+            8,
+        ));
+        assert_eq!(
+            world.get_block(BlockPos::new(8, 64, 8)),
+            Some(BlockId::LOG)
+        );
+        assert!(
+            world.get_block(BlockPos::new(8, 68, 8)) == Some(BlockId::LEAVES)
+                || world.get_block(BlockPos::new(8, 69, 8)) == Some(BlockId::LEAVES)
+        );
     }
 
     #[test]
