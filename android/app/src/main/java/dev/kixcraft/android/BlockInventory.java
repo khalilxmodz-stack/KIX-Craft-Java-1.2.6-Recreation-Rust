@@ -59,6 +59,14 @@ final class BlockInventory {
     private final Bitmap selectedSlotOverlay;
     private final Bitmap inventoryBackground;
     private final FrameLayout inventoryPanel;
+    private final FrameLayout chestPanel;
+    private final FrameLayout[] chestCells = new FrameLayout[27];
+    private final Item[] chestSlots = new Item[27];
+    private float panelScale = 1.0f;
+    private int chestX;
+    private int chestY;
+    private int chestZ;
+    private boolean chestOpen;
     private int selectedHotbarSlot;
 
     BlockInventory(Activity activity, FrameLayout root, SelectionListener listener) {
@@ -137,7 +145,7 @@ final class BlockInventory {
         root.addView(bottomBar, bottomParams);
 
         android.util.DisplayMetrics panelMetrics = activity.getResources().getDisplayMetrics();
-        float panelScale = Math.min(panelMetrics.widthPixels * 0.84f / 176.0f,
+        panelScale = Math.min(panelMetrics.widthPixels * 0.84f / 176.0f,
                 panelMetrics.heightPixels * 0.84f / 166.0f);
         panelScale = Math.max(1.0f, panelScale);
         int panelWidth = Math.round(176.0f * panelScale);
@@ -173,6 +181,14 @@ final class BlockInventory {
         inventoryPanel.addView(close, closeParams);
         close.setOnClickListener(view -> setOpen(false));
 
+        PlayerPreviewView playerPreview = new PlayerPreviewView(activity);
+        FrameLayout.LayoutParams playerPreviewParams = new FrameLayout.LayoutParams(
+                Math.round(68.0f * panelScale), Math.round(68.0f * panelScale),
+                Gravity.TOP | Gravity.LEFT);
+        playerPreviewParams.leftMargin = Math.round(8.0f * panelScale);
+        playerPreviewParams.topMargin = Math.round(8.0f * panelScale);
+        inventoryPanel.addView(playerPreview, playerPreviewParams);
+
         // Alpha inventory: 27 storage slots above the nine-slot hotbar.
         for (int displayIndex = 0; displayIndex < SLOT_COUNT; displayIndex++) {
             int slotIndex = displayIndex < 27 ? displayIndex + HOTBAR_COUNT
@@ -195,10 +211,133 @@ final class BlockInventory {
                 panelWidth, panelHeight, Gravity.CENTER);
         root.addView(inventoryPanel, panelParams);
 
-        inventoryButton.setOnClickListener(view ->
-                setOpen(inventoryPanel.getVisibility() != View.VISIBLE));
+        chestPanel = new FrameLayout(activity);
+        chestPanel.setVisibility(View.GONE);
+        chestPanel.setElevation(dp(10));
+        chestPanel.setBackground(background(0xFF3B3328, 0xFFE2D6BB, dp(2)));
+        int chestHeight = Math.round(84.0f * panelScale);
+        TextView chestTitle = new TextView(activity);
+        chestTitle.setText("CHEST");
+        chestTitle.setTextColor(0xFFF3E8D2);
+        chestTitle.setTextSize(12.0f);
+        chestTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        chestTitle.setGravity(Gravity.CENTER);
+        FrameLayout.LayoutParams chestTitleParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, Math.round(20.0f * panelScale),
+                Gravity.TOP);
+        chestPanel.addView(chestTitle, chestTitleParams);
+
+        Button chestClose = new Button(activity);
+        chestClose.setText("×");
+        chestClose.setTextColor(0xFF222222);
+        chestClose.setTextSize(13.0f);
+        chestClose.setAllCaps(false);
+        chestClose.setMinWidth(0);
+        chestClose.setMinimumWidth(0);
+        chestClose.setMinHeight(0);
+        chestClose.setMinimumHeight(0);
+        chestClose.setPadding(0, 0, 0, 0);
+        chestClose.setBackground(background(0xAAEEEEEE, 0xFF555555, dp(2)));
+        FrameLayout.LayoutParams chestCloseParams = new FrameLayout.LayoutParams(
+                Math.round(18.0f * panelScale), Math.round(18.0f * panelScale),
+                Gravity.TOP | Gravity.RIGHT);
+        chestCloseParams.setMargins(0, Math.round(1.0f * panelScale),
+                Math.round(2.0f * panelScale), 0);
+        chestPanel.addView(chestClose, chestCloseParams);
+        chestClose.setOnClickListener(view -> closeChest());
+
+        for (int index = 0; index < chestSlots.length; index++) {
+            int column = index % 9;
+            int row = index / 9;
+            FrameLayout cell = createSlotCell(-1, false);
+            chestCells[index] = cell;
+            FrameLayout.LayoutParams cellParams = new FrameLayout.LayoutParams(
+                    slotSize, slotSize, Gravity.TOP | Gravity.LEFT);
+            cellParams.leftMargin = Math.round((7.0f + column * 18.0f) * panelScale);
+            cellParams.topMargin = Math.round((21.0f + row * 18.0f) * panelScale);
+            chestPanel.addView(cell, cellParams);
+            final int slot = index;
+            cell.setOnClickListener(view -> swapChestSlot(slot));
+        }
+        root.addView(chestPanel, new FrameLayout.LayoutParams(
+                panelWidth, chestHeight, Gravity.CENTER));
+
+        inventoryButton.setOnClickListener(view -> {
+            if (!chestOpen) {
+                setOpen(inventoryPanel.getVisibility() != View.VISIBLE);
+            }
+        });
         refreshAll();
         notifySelection();
+    }
+
+    void openChest(int x, int y, int z) {
+        int[] saved = NativeWorld.nativeGetChestSlots(x, y, z);
+        chestX = x;
+        chestY = y;
+        chestZ = z;
+        for (int index = 0; index < chestSlots.length; index++) {
+            int offset = index * 3;
+            int blockId = saved != null && saved.length >= 81 ? saved[offset] : 0;
+            int count = saved != null && saved.length >= 81 ? saved[offset + 1] : 0;
+            int tile = saved != null && saved.length >= 81 ? saved[offset + 2] : 0;
+            chestSlots[index] = blockId > 0 && count > 0
+                    ? createItem(blockId, tile, count) : null;
+        }
+        chestOpen = true;
+        inventoryPanel.setVisibility(View.GONE);
+        chestPanel.setVisibility(View.VISIBLE);
+        refreshChest();
+    }
+
+    boolean isChestOpen() {
+        return chestOpen;
+    }
+
+    void closeChest() {
+        chestOpen = false;
+        chestPanel.setVisibility(View.GONE);
+    }
+
+    private Item createItem(int blockId, int tile, int count) {
+        for (Item candidate : slots) {
+            if (candidate != null && candidate.blockId == blockId) {
+                return new Item(candidate.blockId, tile, candidate.name, count);
+            }
+        }
+        return new Item(blockId, tile, "Block " + blockId, count);
+    }
+
+    private void swapChestSlot(int index) {
+        if (!chestOpen || index < 0 || index >= chestSlots.length) {
+            return;
+        }
+        Item swap = slots[selectedHotbarSlot];
+        slots[selectedHotbarSlot] = chestSlots[index];
+        chestSlots[index] = swap;
+        persistInventory();
+        refreshAll();
+        refreshChest();
+        saveChestSlot(index);
+        notifySelection();
+    }
+
+    private void saveChestSlot(int index) {
+        Item item = chestSlots[index];
+        boolean saved = NativeWorld.nativeSetChestSlot(
+                chestX, chestY, chestZ, index,
+                item == null ? 0 : item.blockId,
+                item == null ? 0 : item.count,
+                item == null ? 0 : item.tile);
+        if (!saved) {
+            android.util.Log.e("RMC", "Could not save chest slot " + index);
+        }
+    }
+
+    private void refreshChest() {
+        for (int index = 0; index < chestCells.length; index++) {
+            updateCell(chestCells[index], chestSlots[index], false);
+        }
     }
 
     int selectedBlockId() {
@@ -502,6 +641,9 @@ final class BlockInventory {
     }
 
     private void setOpen(boolean open) {
+        if (chestOpen && open) {
+            return;
+        }
         inventoryPanel.setVisibility(open ? View.VISIBLE : View.GONE);
     }
 
