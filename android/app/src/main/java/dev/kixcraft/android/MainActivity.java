@@ -33,6 +33,7 @@ public final class MainActivity extends Activity {
     private int volumePercent = 70;
     private int renderDistanceRadius = 2;
     private float lookSensitivity = 1.0f;
+    private int sensitivityPercent = 100;
     private boolean gameActive;
     private boolean settingsOpen;
 
@@ -56,6 +57,7 @@ public final class MainActivity extends Activity {
         volumePercent = options.getInt("volume", 70);
         renderDistanceRadius = options.getInt("render_distance", 2);
         lookSensitivity = options.getInt("look_sensitivity", 100) / 100.0f;
+        sensitivityPercent = Math.round(lookSensitivity * 100.0f);
         uiTone = new ToneGenerator(AudioManager.STREAM_MUSIC, volumePercent);
         showMainMenu();
     }
@@ -252,7 +254,6 @@ public final class MainActivity extends Activity {
             }
         });
 
-        int sensitivityPercent = Math.round(lookSensitivity * 100.0f);
         TextView sensitivityLabel = createOptionLabel(
                 "Look sensitivity: " + sensitivityPercent + "%");
         page.addView(sensitivityLabel);
