@@ -529,6 +529,7 @@ fn is_face_visible(
         || (neighbour_block != block && !texture_map.occludes_faces(neighbour_block))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn append_face(
     mesh: &mut ChunkMesh,
     x: i32,
