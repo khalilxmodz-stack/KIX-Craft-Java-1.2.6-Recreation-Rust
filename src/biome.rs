@@ -34,32 +34,33 @@ impl Biome {
         let temperature = temperature.clamp(0.0, 1.0);
         let rainfall = rainfall.clamp(0.0, 1.0);
         // Alpha's biome lookup table quantizes climate values to 64×64 entries.
-        let lookup_temperature = (temperature * 63.0) as u32 as f64 / 63.0;
-        let lookup_rainfall = (rainfall * 63.0) as u32 as f64 / 63.0;
+        let lookup_temperature =
+            ((temperature * 63.0) as u32) as f32 / 63.0_f32;
+        let lookup_rainfall = ((rainfall * 63.0) as u32) as f32 / 63.0_f32;
         let humidity = lookup_rainfall * lookup_temperature;
-        let kind = if lookup_temperature < 0.1 {
+        let kind = if lookup_temperature < 0.1_f32 {
             BiomeKind::Tundra
-        } else if humidity < 0.2 {
-            if lookup_temperature < 0.5 {
+        } else if humidity < 0.2_f32 {
+            if lookup_temperature < 0.5_f32 {
                 BiomeKind::Tundra
-            } else if lookup_temperature < 0.95 {
+            } else if lookup_temperature < 0.95_f32 {
                 BiomeKind::Savanna
             } else {
                 BiomeKind::Desert
             }
-        } else if humidity > 0.5 && lookup_temperature < 0.7 {
+        } else if humidity > 0.5_f32 && lookup_temperature < 0.7_f32 {
             BiomeKind::Swampland
         } else if lookup_temperature < 0.5 {
             BiomeKind::Taiga
-        } else if lookup_temperature < 0.97 {
-            if humidity < 0.35 {
+        } else if lookup_temperature < 0.97_f32 {
+            if humidity < 0.35_f32 {
                 BiomeKind::Shrubland
             } else {
                 BiomeKind::Forest
             }
-        } else if humidity < 0.45 {
+        } else if humidity < 0.45_f32 {
             BiomeKind::Plains
-        } else if humidity < 0.9 {
+        } else if humidity < 0.9_f32 {
             BiomeKind::SeasonalForest
         } else {
             BiomeKind::Rainforest
@@ -134,8 +135,22 @@ impl AlphaBiomeSource {
     pub fn climate(&self, world_x: i64, world_z: i64) -> (f64, f64) {
         let x = world_x as f64;
         let z = world_z as f64;
-        let temperature_noise = self.temperature_noise.sample(x, z, 0.025, 0.025, 0.25, 0.5);
-        let rainfall_noise = self.rainfall_noise.sample(x, z, 0.05, 0.05, 1.0 / 3.0, 0.5);
+        let temperature_noise = self.temperature_noise.sample(
+            x,
+            z,
+            f64::from(0.025_f32),
+            f64::from(0.025_f32),
+            0.25,
+            0.5,
+        );
+        let rainfall_noise = self.rainfall_noise.sample(
+            x,
+            z,
+            f64::from(0.05_f32),
+            f64::from(0.05_f32),
+            1.0 / 3.0,
+            0.5,
+        );
         let detail_noise = self
             .detail_noise
             .sample(x, z, 0.25, 0.25, 0.588_235_294_117_647_1, 0.5);
@@ -163,7 +178,8 @@ mod tests {
         assert_eq!(Biome::from_climate(0.75, 0.1).kind, BiomeKind::Savanna);
         assert_eq!(Biome::from_climate(0.99, 0.1).kind, BiomeKind::Desert);
         assert_eq!(Biome::from_climate(0.6, 1.0).kind, BiomeKind::Swampland);
-        assert_eq!(Biome::from_climate(0.9, 0.3).kind, BiomeKind::Plains);
+        assert_eq!(Biome::from_climate(0.9, 0.3).kind, BiomeKind::Shrubland);
+        assert_eq!(Biome::from_climate(0.99, 0.41).kind, BiomeKind::Plains);
         assert_eq!(Biome::from_climate(0.99, 1.0).kind, BiomeKind::Rainforest);
     }
 
@@ -179,9 +195,6 @@ mod tests {
         let desert = Biome::from_climate(0.99, 0.1);
         let forest = Biome::from_climate(0.9, 0.6);
         assert_eq!(desert.kind, BiomeKind::Desert);
-        assert!(matches!(
-            forest.kind,
-            BiomeKind::SeasonalForest | BiomeKind::Rainforest
-        ));
+        assert_eq!(forest.kind, BiomeKind::Forest);
     }
 }

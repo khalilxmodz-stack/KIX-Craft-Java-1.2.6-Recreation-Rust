@@ -20,7 +20,7 @@ The default Android save location is getFilesDir()/worlds/AlphaWorld. The format
 
 The Rust generator now contains an independent port of the main Alpha terrain and climate pipeline:
 - Original terrain noise construction order: octave Perlin fields of 16, 16, 8, 4, 4, 10, 16 and 8 octaves.
-- A 5×17×5 density lattice interpolated into the 16×128×16 chunk volume.
+- A 5×17×5 density lattice interpolated into the 16×128×16 chunk volume. Spawn search caches each chunk's complete 16×16 height map rather than rebuilding the density field for every candidate column.
 - 2D simplex climate fields for temperature, rainfall and detail, seeded with the original multipliers (9871, 39811 and 543321), then quantized through the 64×64 Alpha biome lookup.
 - Alpha surface replacement, sea level at Y=64, water below sea level, cold-column snow layer and bedrock.
 - Java 48-bit Random streams; cave source chunks are sampled across a 17×17 neighbourhood and every tunnel path starts its own Random from the source feature stream's nextLong.

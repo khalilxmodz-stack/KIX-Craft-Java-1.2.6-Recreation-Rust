@@ -125,7 +125,7 @@ impl OctavePerlin {
 
     #[must_use]
     pub fn sample_2d(&self, x: f64, z: f64) -> f64 {
-        self.sample(x, 10.0, z)
+        self.sample(x, 0.0, z)
     }
 }
 
@@ -322,5 +322,12 @@ mod tests {
             octave_one.sample(80.0, -32.0, 0.025, 0.025, 0.5, 0.5),
             octave_two.sample(80.0, -32.0, 0.025, 0.025, 0.5, 0.5)
         );
+    }    #[test]
+    fn scalar_two_dimensional_perlin_samples_at_zero_y() {
+        let mut random = JavaRandom::new(5678);
+        let noise = OctavePerlin::new(&mut random, 8);
+        assert_eq!(noise.sample_2d(12.5, -3.25), noise.sample(12.5, 0.0, -3.25));
     }
+
+
 }

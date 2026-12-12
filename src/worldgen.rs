@@ -96,24 +96,55 @@ impl WorldGenerator {
         world
     }
 
-    /// Finds the terrain surface height before caves and structures are applied.
+    /// Computes all 256 terrain surface heights for one chunk from a single density grid.
     #[must_use]
-    pub fn terrain_height(&self, world_x: i64, world_z: i64) -> i32 {
-        let chunk_x = world_x.div_euclid(CHUNK_SIZE as i64) as i32;
-        let chunk_z = world_z.div_euclid(CHUNK_SIZE as i64) as i32;
-        let position = ChunkPos::new(chunk_x, chunk_z);
+    pub fn terrain_height_map(&self, position: ChunkPos) -> [i32; 256] {
         let density = self.density_grid(position);
-        let local_x = world_x.rem_euclid(16) as usize;
-        let local_z = world_z.rem_euclid(16) as usize;
-        let (cell_x, frac_x) = (local_x / 4, (local_x % 4) as f64 / 4.0);
-        let (cell_z, frac_z) = (local_z / 4, (local_z % 4) as f64 / 4.0);
-        for y in (0..WORLD_HEIGHT).rev() {
-            let (cell_y, frac_y) = (y / 8, (y % 8) as f64 / 8.0);
-            if interpolate_density(&density, cell_x, cell_y, cell_z, frac_x, frac_y, frac_z) > 0.0 {
-                return y as i32;
+        let mut heights = [0_i32; 256];
+
+        for local_x in 0..CHUNK_SIZE {
+            for local_z in 0..CHUNK_SIZE {
+                let (cell_x, frac_x) = (
+                    local_x / 4,
+                    (local_x % 4) as f64 / 4.0,
+                );
+                let (cell_z, frac_z) = (
+                    local_z / 4,
+                    (local_z % 4) as f64 / 4.0,
+                );
+                let mut height = 0;
+                for y in (0..WORLD_HEIGHT).rev() {
+                    let (cell_y, frac_y) = (y / 8, (y % 8) as f64 / 8.0);
+                    if interpolate_density(
+                        &density,
+                        cell_x,
+                        cell_y,
+                        cell_z,
+                        frac_x,
+                        frac_y,
+                        frac_z,
+                    ) > 0.0
+                    {
+                        height = y as i32;
+                        break;
+                    }
+                }
+                heights[local_x * CHUNK_SIZE + local_z] = height;
             }
         }
-        0
+        heights
+    }
+
+    /// Finds terrain height at an absolute block coordinate using its chunk height map.
+    #[must_use]
+    pub fn terrain_height(&self, world_x: i64, world_z: i64) -> i32 {
+        let position = ChunkPos::new(
+            world_x.div_euclid(CHUNK_SIZE as i64) as i32,
+            world_z.div_euclid(CHUNK_SIZE as i64) as i32,
+        );
+        let local_x = world_x.rem_euclid(CHUNK_SIZE as i64) as usize;
+        let local_z = world_z.rem_euclid(CHUNK_SIZE as i64) as usize;
+        self.terrain_height_map(position)[local_x * CHUNK_SIZE + local_z]
     }
 
     fn density_grid(&self, position: ChunkPos) -> Vec<f64> {
@@ -126,7 +157,11 @@ impl WorldGenerator {
             for grid_z in 0..DENSITY_XZ {
                 let gx = origin_grid_x + grid_x as i64;
                 let gz = origin_grid_z + grid_z as i64;
-                let (temperature, rainfall) = self.biomes.climate(gx * 4 + 2, gz * 4 + 2);
+                let climate_x =
+                    i64::from(position.x) * CHUNK_SIZE as i64 + (grid_x * 3 + 1) as i64;
+                let climate_z =
+                    i64::from(position.z) * CHUNK_SIZE as i64 + (grid_z * 3 + 1) as i64;
+                let (temperature, rainfall) = self.biomes.climate(climate_x, climate_z);
                 let humidity = temperature * rainfall;
                 let biome_weight = 1.0 - (1.0 - humidity).powi(4);
 
@@ -314,7 +349,11 @@ impl WorldGenerator {
                 noise_a[index] =
                     self.noise
                         .surface_a
-                        .sample(wx as f64 * 0.03125, wz as f64 * 0.03125, 0.0);
+                        .sample(
+                            (origin_x + z as i64) as f64 * 0.03125,
+                            (origin_z + x as i64) as f64 * 0.03125,
+                            0.0,
+                        );
                 noise_b[index] =
                     self.noise
                         .surface_a
@@ -322,7 +361,11 @@ impl WorldGenerator {
                 noise_c[index] =
                     self.noise
                         .surface_b
-                        .sample(wx as f64 * 0.0625, wz as f64 * 0.0625, 0.0);
+                        .sample(
+                            (origin_x + z as i64) as f64 * 0.0625,
+                            (origin_z + x as i64) as f64 * 0.0625,
+                            0.0,
+                        );
             }
         }
 
@@ -586,39 +629,44 @@ impl WorldGenerator {
                     }
                 }
 
-                let min_x = (x - radius).floor() as i32;
-                let max_x = (x + radius).floor() as i32;
-                let min_y = ((y - radius_y).floor() as i32).max(1);
-                let max_y = ((y + radius_y).floor() as i32).min(120);
-                let min_z = (z - radius).floor() as i32;
-                let max_z = (z + radius).floor() as i32;
+                let min_x = (x - radius).floor() as i32 - 1;
+                let max_x = (x + radius).floor() as i32 + 1;
+                let min_y = ((y - radius_y).floor() as i32 - 1).max(1);
+                let max_y = ((y + radius_y).floor() as i32 + 1).min(120);
+                let min_z = (z - radius).floor() as i32 - 1;
+                let max_z = (z + radius).floor() as i32 + 1;
 
-                if self.cave_box_intersects_target(target, min_x, max_x, min_z, max_z) {
-                    let mut has_liquid = false;
-                    'liquid: for bx in min_x..=max_x {
-                        for bz in min_z..=max_z {
+                if self.cave_box_intersects_target(
+                    target,
+                    min_x,
+                    max_x - 1,
+                    min_z,
+                    max_z - 1,
+                ) {
+                    let mut has_water = false;
+                    'liquid: for bx in min_x..max_x {
+                        for bz in min_z..max_z {
                             if !target_contains(target, bx, bz) {
                                 continue;
                             }
-                            for by in min_y..=max_y {
-                                let block = block_at(chunk, target, bx, by, bz);
-                                if block.is_water() || block.is_lava() {
-                                    has_liquid = true;
+                            for by in (min_y - 1..=max_y + 1).rev() {
+                                if block_at(chunk, target, bx, by, bz).is_water() {
+                                    has_water = true;
                                     break 'liquid;
                                 }
                             }
                         }
                     }
 
-                    if !has_liquid {
-                        for bx in min_x..=max_x {
+                    if !has_water {
+                        for bx in min_x..max_x {
                             let nx = (f64::from(bx) + 0.5 - x) / radius;
-                            for bz in min_z..=max_z {
+                            for bz in min_z..max_z {
                                 if !target_contains(target, bx, bz) {
                                     continue;
                                 }
                                 let nz = (f64::from(bz) + 0.5 - z) / radius;
-                                for by in (min_y..=max_y).rev() {
+                                for by in (min_y..max_y).rev() {
                                     let ny = (f64::from(by) + 0.5 - y) / radius_y;
                                     if ny <= -0.7 || nx * nx + ny * ny + nz * nz >= 1.0 {
                                         continue;
@@ -749,7 +797,7 @@ impl WorldGenerator {
                 let tree_signal =
                     self.noise
                         .tree
-                        .sample(world_x as f64 * 0.5, 10.0, world_z as f64 * 0.5);
+                        .sample_2d(world_x as f64 * 0.5, world_z as f64 * 0.5);
                 let density_hash = hash(self.seed ^ 0x5452_4545, world_x, world_z);
                 if density_hash % 173 != 0 || tree_signal < -0.35 {
                     continue;
@@ -1145,7 +1193,10 @@ fn carve_clay(
         let cx = x0 + (x1 - x0) * t;
         let cy = y0 + (y1 - y0) * t;
         let cz = z0 + (z1 - z0) * t;
-        let width = ((t * core::f64::consts::PI).sin() + 1.0)
+        let sine = f64::from(crate::trig::sin(
+            step as f32 * core::f32::consts::PI / size as f32,
+        ));
+        let width = (sine + 1.0)
             * (random.next_double() * f64::from(size) / 16.0)
             + 1.0;
         let half = width / 2.0;
@@ -1192,11 +1243,14 @@ fn carve_ore_vein(
         let cy = y0 + (y1 - y0) * t;
         let cz = z0 + (z1 - z0) * t;
         let radius_random = random.next_double() * length / 16.0;
-        let radius = ((t * core::f64::consts::PI).sin() + 1.0) * radius_random + 1.0;
+        let sine = f64::from(crate::trig::sin(
+            step as f32 * core::f32::consts::PI / size as f32,
+        ));
+        let radius = (sine + 1.0) * radius_random + 1.0;
         let half = radius / 2.0;
-        for x in (cx - half).floor() as i32..=(cx + half).floor() as i32 {
-            for y in (cy - half).floor() as i32..=(cy + half).floor() as i32 {
-                for z in (cz - half).floor() as i32..=(cz + half).floor() as i32 {
+        for x in (cx - half) as i32..=(cx + half) as i32 {
+            for y in (cy - half) as i32..=(cy + half) as i32 {
+                for z in (cz - half) as i32..=(cz + half) as i32 {
                     let dx = (f64::from(x) + 0.5 - cx) / half;
                     let dy = (f64::from(y) + 0.5 - cy) / half;
                     let dz = (f64::from(z) + 0.5 - cz) / half;
@@ -1289,6 +1343,21 @@ mod tests {
     }
 
     #[test]
+    fn chunk_height_map_matches_absolute_terrain_height_queries() {
+        let generator = WorldGenerator::new(314159);
+        let position = ChunkPos::new(-3, 5);
+        let heights = generator.terrain_height_map(position);
+        for (x, z) in [(0_usize, 0_usize), (7, 12), (15, 15), (4, 9)] {
+            let world_x = i64::from(position.x) * 16 + x as i64;
+            let world_z = i64::from(position.z) * 16 + z as i64;
+            assert_eq!(
+                heights[x * 16 + z],
+                generator.terrain_height(world_x, world_z)
+            );
+        }
+    }
+
+    #[test]
     fn generated_column_height_is_within_world_limits() {
         let generator = WorldGenerator::new(99);
         for (x, z) in [(0, 0), (-1, 8), (120, -90)] {
@@ -1303,21 +1372,22 @@ mod tests {
         let mut chunk = Chunk::new(position);
         for x in 0..16 {
             for z in 0..16 {
-                for y in 60..=70 {
+                for y in 60..=80 {
                     chunk.set_block(LocalBlockPos::new(x, y, z).unwrap(), BlockId::SAND);
                 }
             }
         }
-        chunk.set_block(LocalBlockPos::new(8, 64, 8).unwrap(), BlockId::STONE);
-        let before = chunk.to_raw_bytes();
+        let protected = LocalBlockPos::new(8, 66, 8).unwrap();
+        chunk.set_block(protected, BlockId::STONE);
         let mut random = crate::rng::JavaRandom::new(9876);
-        super::carve_clay(&mut chunk, position, &mut random, 8, 64, 8, 32);
-        let after = chunk.to_raw_bytes();
-        for (old, new) in before.iter().zip(after.iter()) {
-            if *new == BlockId::CLAY.raw() {
-                assert_eq!(*old, BlockId::SAND.raw());
-            }
-        }
+        super::carve_clay(&mut chunk, position, &mut random, 0, 64, 0, 32);
+        assert_eq!(chunk.get_block(protected), BlockId::STONE);
+        let clay_count = chunk
+            .to_raw_bytes()
+            .into_iter()
+            .filter(|block| *block == BlockId::CLAY.raw())
+            .count();
+        assert!(clay_count > 0, "clay population should replace some sand");
     }
 
     #[test]

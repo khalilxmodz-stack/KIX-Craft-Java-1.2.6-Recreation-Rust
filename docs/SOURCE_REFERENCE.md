@@ -57,6 +57,11 @@ The Overworld populator in `net/minecraft/client/px.java` shows 20 dirt deposits
 
 The Rust implementation is independent of the decompiled source. The archive itself notes decompilation and guessed sections; compatibility still requires differential generated-seed tests and a round-trip with a user-owned Alpha world.
 
+
+- The terrain-density biome cache reads local sample coordinates 1, 4, 7, 10 and 13 (the original step uses integer division `16 / 5 = 3` plus one). Biome climate entries are quantized into 64×64 cells and humidity is calculated from the quantized float values.
+- Cave intervals include a one-block border, use exclusive maximum bounds, and stop tunnel carving when water IDs 8 or 9 are present in the scanned volume. Lava does not trigger that water guard.
+- Perlin scalar sampling in `nf.java` uses Y=0, while the octave array helper has a distinct Y=10 overload; the Rust API exposes these as separate scalar and array paths.
+
 ## What is intentionally not copied
 
 The Java files and PNG assets from the archive are not copied into this public Rust repository.

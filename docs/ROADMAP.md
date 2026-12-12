@@ -14,6 +14,7 @@
 ## World generation
 
 - [x] Octave Perlin terrain density using the Alpha 5×17×5 interpolation lattice.
+- [x] Cache all 256 column heights per chunk and reuse that map during spawn search.
 - [x] Simplex climate fields and Alpha 64×64 biome lookup quantization.
 - [x] Surface replacement, sea-level water, cold-column snow and bedrock/filler layers.
 - [x] Water-filled low terrain with sea level at Y=64.

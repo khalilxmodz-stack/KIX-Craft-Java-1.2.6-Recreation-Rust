@@ -347,13 +347,20 @@ fn render_assets() -> Result<&'static RenderAssets, String> {
 }
 
 fn find_spawn(generator: &WorldGenerator) -> BlockPos {
+    let mut height_maps = BTreeMap::new();
     for radius in 0..=96_i32 {
         for x in -radius..=radius {
             for z in -radius..=radius {
                 if radius > 0 && x.abs() != radius && z.abs() != radius {
                     continue;
                 }
-                let height = generator.terrain_height(i64::from(x), i64::from(z));
+                let chunk_position = ChunkPos::new(x.div_euclid(16), z.div_euclid(16));
+                let heights = height_maps
+                    .entry(chunk_position)
+                    .or_insert_with(|| generator.terrain_height_map(chunk_position));
+                let local_x = x.rem_euclid(16) as usize;
+                let local_z = z.rem_euclid(16) as usize;
+                let height = heights[local_x * CHUNK_SIZE + local_z];
                 if height > 66 && height < WORLD_HEIGHT as i32 - 3 {
                     return BlockPos::new(x, height + 1, z);
                 }
