@@ -36,6 +36,8 @@ jobs:
         run: |
           mkdir -p android/app/src/main/assets
           cp texture/mob/char.png android/app/src/main/assets/char.png
+          cp texture/mob/sheep.png android/app/src/main/assets/sheep.png
+          cp texture/mob/sheep_fur.png android/app/src/main/assets/sheep_fur.png
           cp texture/gui/gui.png android/app/src/main/assets/gui.png
           cp texture/gui/inventory.png android/app/src/main/assets/inventory.png
 

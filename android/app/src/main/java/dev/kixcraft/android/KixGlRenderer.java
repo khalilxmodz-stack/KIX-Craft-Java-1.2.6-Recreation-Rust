@@ -30,11 +30,12 @@ import javax.microedition.khronos.opengles.GL10;
 
 final class KixGlRenderer implements GLSurfaceView.Renderer {
     private static final int CHUNK_SIZE = 16;
-    private static final int CHUNK_RADIUS = 3;
+    private static final int CHUNK_RADIUS = 2;
     private static final int FLOATS_PER_VERTEX = 9;
     private static final int STRIDE_BYTES = FLOATS_PER_VERTEX * 4;
-    private static final float FOG_START = 66.0f;
-    private static final float FOG_END = 104.0f;
+    private static final float FOG_START = 22.0f;
+    private static final float FOG_END = 46.0f;
+    private static final long DAY_LENGTH_TICKS = 24_000L;
     private static final long WORLD_SEED = 0x4B49584352414654L;
 
     private static final String VERTEX_SHADER =
@@ -62,6 +63,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
                     + "uniform vec3 uFogColor;\n"
                     + "uniform float uFogStart;\n"
                     + "uniform float uFogEnd;\n"
+                    + "uniform float uWorldBrightness;\n"
                     + "varying vec2 vUv;\n"
                     + "varying float vShade;\n"
                     + "varying vec3 vTint;\n"
@@ -69,7 +71,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
                     + "void main() {\n"
                     + "  vec4 texel = texture2D(uTexture, vUv);\n"
                     + "  if (texel.a < 0.05) discard;\n"
-                    + "  vec3 surfaceColor = texel.rgb * vShade * vTint;\n"
+                    + "  vec3 surfaceColor = texel.rgb * vShade * vTint * uWorldBrightness;\n"
                     + "  float fogAmount = clamp((vFogDistance - uFogStart) / (uFogEnd - uFogStart), 0.0, 1.0);\n"
                     + "  vec3 finalColor = mix(surfaceColor, uFogColor, fogAmount);\n"
                     + "  gl_FragColor = vec4(finalColor, texel.a);\n"
@@ -133,13 +135,19 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
     private int textureId;
     private int skinTextureId;
     private int playerModelBuffer;
-    private int heldArmBuffer;
     private int heldBlockBuffer;
     private int playerItemBuffer;
     private int droppedItemBuffer;
+    private int sheepModelBuffer;
+    private int sheepFurBuffer;
+    private int sheepTextureId;
+    private int sheepFurTextureId;
+    private FloatBuffer chunkUploadBuffer;
+    private int chunkUploadCapacity;
+    private FloatBuffer dynamicUploadBuffer;
+    private int dynamicUploadCapacity;
     private int droppedItemVertexCount;
     private int playerModelVertexCount;
-    private int heldArmVertexCount;
     private int heldBlockVertexCount;
     private int playerItemVertexCount;
     private int selectedBlockId = 1;
@@ -154,7 +162,18 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
     private int cameraPositionLocation;
     private int fogStartLocation;
     private int fogEndLocation;
+    private int worldBrightnessLocation;
     private final ArrayList<DroppedBlockItem> droppedItems = new ArrayList<>();
+    private final ArrayList<SheepEntity> sheepEntities = new ArrayList<>();
+    private long worldTimeTicks;
+    private int sheepSpawnCooldownTicks;
+    private int sheepAiTick;
+    private int sheepRandomState = 0x51EE1234;
+    private float heldSwayPhase;
+    private float worldBrightness = 1.0f;
+    private float fogRed = 0.50f;
+    private float fogGreen = 0.70f;
+    private float fogBlue = 0.91f;
     private volatile ItemPickupListener itemPickupListener;
     private long nextDroppedItemId = 1L;
     private float[] projection = identity();
@@ -180,6 +199,24 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
 
     interface ItemPickupListener {
         void onPickup(long entityId, int blockId, int textureTile);
+    }
+
+    private static final class SheepEntity {
+        float x;
+        float y;
+        float z;
+        float yaw;
+        float walkPhase;
+        float walkBlend;
+        int wanderTicks;
+        int ageTicks;
+
+        SheepEntity(float x, float y, float z, float yaw) {
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.yaw = yaw;
+        }
     }
 
     private static final class DroppedBlockItem {
@@ -367,6 +404,215 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         }
     }
 
+    private void updateDayNight() {
+        float phase = (worldTimeTicks % DAY_LENGTH_TICKS) / (float) DAY_LENGTH_TICKS;
+        float sunCurve = (float) Math.cos((phase - 0.5f) * (float) (Math.PI * 2.0));
+        float daylight = clamp((sunCurve + 0.12f) / 1.12f, 0.0f, 1.0f);
+        worldBrightness = 0.20f + 0.80f * daylight;
+
+        float skyMix = 0.12f + 0.88f * daylight;
+        fogRed = 0.012f + (0.50f - 0.012f) * skyMix;
+        fogGreen = 0.018f + (0.70f - 0.018f) * skyMix;
+        fogBlue = 0.055f + (0.91f - 0.055f) * skyMix;
+        GLES20.glClearColor(fogRed, fogGreen, fogBlue, 1.0f);
+    }
+
+    private int nextSheepRandom() {
+        sheepRandomState = sheepRandomState * 1_664_525 + 1_013_904_223;
+        return sheepRandomState;
+    }
+
+    private void trySpawnSheep() {
+        if (sheepEntities.size() >= 5) {
+            return;
+        }
+        int random = nextSheepRandom();
+        float angle = ((random >>> 1) & 0x7FFFFFFF) / 2147483647.0f
+                * (float) (Math.PI * 2.0);
+        float distance = 8.0f + ((nextSheepRandom() >>> 1) % 16);
+        float x = playerState[0] + (float) Math.cos(angle) * distance;
+        float z = playerState[2] + (float) Math.sin(angle) * distance;
+        float groundY = NativeWorld.nativeGetSheepGroundY(
+                x, z, playerState[1] + 12.0f, true);
+        if (groundY < 0.0f) {
+            return;
+        }
+        for (SheepEntity other : sheepEntities) {
+            float dx = x - other.x;
+            float dz = z - other.z;
+            if (dx * dx + dz * dz < 36.0f) {
+                return;
+            }
+        }
+        sheepEntities.add(new SheepEntity(x, groundY, z, angle * (180.0f / (float) Math.PI)));
+    }
+
+    private void updateSheep() {
+        sheepAiTick++;
+        if (++sheepSpawnCooldownTicks >= 80) {
+            sheepSpawnCooldownTicks = 0;
+            trySpawnSheep();
+        }
+
+        for (int index = sheepEntities.size() - 1; index >= 0; index--) {
+            SheepEntity sheep = sheepEntities.get(index);
+            sheep.ageTicks++;
+            float playerDx = sheep.x - playerState[0];
+            float playerDz = sheep.z - playerState[2];
+            if (playerDx * playerDx + playerDz * playerDz > 2_500.0f) {
+                sheepEntities.remove(index);
+                continue;
+            }
+
+            if (sheep.wanderTicks <= 0) {
+                sheep.yaw = ((nextSheepRandom() >>> 1) % 6283) * 0.1f;
+                sheep.wanderTicks = 24 + ((nextSheepRandom() >>> 1) % 80);
+            }
+            sheep.wanderTicks--;
+
+            if (sheepAiTick % 5 == 0) {
+                float heading = (float) Math.toRadians(sheep.yaw);
+                float speed = 0.022f;
+                float nextX = sheep.x - (float) Math.sin(heading) * speed;
+                float nextZ = sheep.z + (float) Math.cos(heading) * speed;
+                float groundY = NativeWorld.nativeGetSheepGroundY(
+                        nextX, nextZ, sheep.y + 2.0f, false);
+                if (groundY >= 0.0f && Math.abs(groundY - sheep.y) <= 0.55f) {
+                    sheep.x = nextX;
+                    sheep.z = nextZ;
+                    sheep.y = groundY;
+                    sheep.walkBlend += (1.0f - sheep.walkBlend) * 0.45f;
+                    sheep.walkPhase += 0.48f;
+                } else {
+                    sheep.wanderTicks = 0;
+                    sheep.walkBlend *= 0.45f;
+                }
+            }
+        }
+    }
+
+    private float[][] sheepBodyUvs() {
+        return new float[][] {
+                pixelRect(32, 8, 8, 8, 64, 32),
+                pixelRect(40, 8, 8, 8, 64, 32),
+                pixelRect(48, 8, 8, 8, 64, 32),
+                pixelRect(56, 8, 8, 8, 64, 32),
+                pixelRect(40, 0, 8, 8, 64, 32),
+                pixelRect(48, 0, 8, 8, 64, 32)
+        };
+    }
+
+    private float[][] sheepHeadUvs() {
+        return new float[][] {
+                pixelRect(8, 0, 8, 8, 64, 32),
+                pixelRect(0, 0, 8, 8, 64, 32),
+                pixelRect(16, 0, 8, 8, 64, 32),
+                pixelRect(8, 0, 8, 8, 64, 32),
+                pixelRect(8, 8, 8, 8, 64, 32),
+                pixelRect(16, 8, 8, 8, 64, 32)
+        };
+    }
+
+    private float[][] sheepLegUvs() {
+        return new float[][] {
+                pixelRect(0, 16, 4, 6, 64, 32),
+                pixelRect(4, 16, 4, 6, 64, 32),
+                pixelRect(8, 16, 4, 6, 64, 32),
+                pixelRect(12, 16, 4, 6, 64, 32),
+                pixelRect(0, 22, 4, 4, 64, 32),
+                pixelRect(4, 22, 4, 4, 64, 32)
+        };
+    }
+
+    private float[][] sheepFurBodyUvs() {
+        return new float[][] {
+                pixelRect(32, 8, 8, 8, 64, 32),
+                pixelRect(40, 8, 8, 8, 64, 32),
+                pixelRect(48, 8, 8, 8, 64, 32),
+                pixelRect(56, 8, 8, 8, 64, 32),
+                pixelRect(40, 0, 8, 8, 64, 32),
+                pixelRect(48, 0, 8, 8, 64, 32)
+        };
+    }
+
+    private float[][] sheepFurHeadUvs() {
+        return new float[][] {
+                pixelRect(8, 0, 8, 8, 64, 32),
+                pixelRect(0, 0, 8, 8, 64, 32),
+                pixelRect(16, 0, 8, 8, 64, 32),
+                pixelRect(8, 0, 8, 8, 64, 32),
+                pixelRect(8, 8, 8, 8, 64, 32),
+                pixelRect(16, 8, 8, 8, 64, 32)
+        };
+    }
+
+    private void appendSheepBody(FloatBuilder builder, SheepEntity sheep, boolean furLayer) {
+        float yawRadians = (float) Math.toRadians(sheep.yaw);
+        if (furLayer) {
+            appendBox(builder, sheep.x, sheep.y, sheep.z, yawRadians,
+                    -0.37f, 0.33f, -0.29f, 0.37f, 0.98f, 0.55f,
+                    sheepFurBodyUvs());
+            appendBox(builder, sheep.x, sheep.y, sheep.z, yawRadians,
+                    -0.22f, 0.72f, -0.70f, 0.22f, 1.18f, -0.16f,
+                    sheepFurHeadUvs());
+            return;
+        }
+
+        appendBox(builder, sheep.x, sheep.y, sheep.z, yawRadians,
+                -0.34f, 0.36f, -0.26f, 0.34f, 0.95f, 0.52f,
+                sheepBodyUvs());
+        appendBox(builder, sheep.x, sheep.y, sheep.z, yawRadians,
+                -0.20f, 0.74f, -0.67f, 0.20f, 1.15f, -0.18f,
+                sheepHeadUvs());
+
+        float gait = (float) Math.sin(sheep.walkPhase) * 0.25f * sheep.walkBlend;
+        float[][] legUvs = sheepLegUvs();
+        appendRotatedBox(builder, sheep.x, sheep.y, sheep.z, yawRadians,
+                -0.29f, 0.04f, -0.23f, -0.13f, 0.45f, -0.07f,
+                -0.21f, 0.43f, -0.15f, gait, legUvs);
+        appendRotatedBox(builder, sheep.x, sheep.y, sheep.z, yawRadians,
+                0.13f, 0.04f, -0.23f, 0.29f, 0.45f, -0.07f,
+                0.21f, 0.43f, -0.15f, -gait, legUvs);
+        appendRotatedBox(builder, sheep.x, sheep.y, sheep.z, yawRadians,
+                -0.29f, 0.04f, 0.30f, -0.13f, 0.45f, 0.46f,
+                -0.21f, 0.43f, 0.38f, -gait, legUvs);
+        appendRotatedBox(builder, sheep.x, sheep.y, sheep.z, yawRadians,
+                0.13f, 0.04f, 0.30f, 0.29f, 0.45f, 0.46f,
+                0.21f, 0.43f, 0.38f, gait, legUvs);
+    }
+
+    private void renderSheep(float[] mvp, float cameraX, float cameraY, float cameraZ) {
+        if (sheepEntities.isEmpty()) {
+            return;
+        }
+        FloatBuilder body = new FloatBuilder();
+        FloatBuilder fur = new FloatBuilder();
+        float maxDistanceSquared = FOG_END * FOG_END;
+        int visibleSheep = 0;
+        for (SheepEntity sheep : sheepEntities) {
+            float dx = sheep.x - cameraX;
+            float dy = sheep.y + 0.7f - cameraY;
+            float dz = sheep.z - cameraZ;
+            if (dx * dx + dy * dy + dz * dz > maxDistanceSquared) {
+                continue;
+            }
+            visibleSheep++;
+            appendSheepBody(body, sheep, false);
+            appendSheepBody(fur, sheep, true);
+        }
+        if (visibleSheep == 0) {
+            return;
+        }
+        float[] bodyVertices = body.toArray();
+        uploadVertices(sheepModelBuffer, bodyVertices, GLES20.GL_DYNAMIC_DRAW);
+        drawBuffer(sheepModelBuffer, bodyVertices.length / FLOATS_PER_VERTEX,
+                sheepTextureId, mvp, cameraX, cameraY, cameraZ, FOG_START, FOG_END);
+        float[] furVertices = fur.toArray();
+        uploadVertices(sheepFurBuffer, furVertices, GLES20.GL_DYNAMIC_DRAW);
+        drawBuffer(sheepFurBuffer, furVertices.length / FLOATS_PER_VERTEX,
+                sheepFurTextureId, mvp, cameraX, cameraY, cameraZ, FOG_START, FOG_END);
+    }
+
     private void updateDroppedItems() {
         for (int index = droppedItems.size() - 1; index >= 0; index--) {
             DroppedBlockItem item = droppedItems.get(index);
@@ -512,17 +758,18 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         cameraPositionLocation = GLES20.glGetUniformLocation(program, "uCameraPosition");
         fogStartLocation = GLES20.glGetUniformLocation(program, "uFogStart");
         fogEndLocation = GLES20.glGetUniformLocation(program, "uFogEnd");
+        worldBrightnessLocation = GLES20.glGetUniformLocation(program, "uWorldBrightness");
 
         textureId = loadAtlasTexture();
         skinTextureId = loadTextureAsset("char.png", 64, 32);
+        sheepTextureId = loadTextureAsset("sheep.png", 64, 32);
+        sheepFurTextureId = loadTextureAsset("sheep_fur.png", 64, 32);
         playerModelBuffer = createArrayBuffer();
-        heldArmBuffer = createArrayBuffer();
         heldBlockBuffer = createArrayBuffer();
         playerItemBuffer = createArrayBuffer();
         droppedItemBuffer = createArrayBuffer();
-        float[] armVertices = buildClipArm();
-        heldArmVertexCount = armVertices.length / FLOATS_PER_VERTEX;
-        uploadVertices(heldArmBuffer, armVertices, GLES20.GL_STATIC_DRAW);
+        sheepModelBuffer = createArrayBuffer();
+        sheepFurBuffer = createArrayBuffer();
         float[] blockVertices = buildClipBlock(selectedBlockTile);
         heldBlockVertexCount = blockVertices.length / FLOATS_PER_VERTEX;
         uploadVertices(heldBlockBuffer, blockVertices, GLES20.GL_STATIC_DRAW);
@@ -542,6 +789,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         }
 
         updatePlayerState(NativeWorld.nativeGetPlayerState());
+        worldTimeTicks = Math.floorMod(NativeWorld.nativeGetWorldTime(), DAY_LENGTH_TICKS);
         currentChunkX = (int) Math.floor(playerState[0] / CHUNK_SIZE);
         currentChunkZ = (int) Math.floor(playerState[2] / CHUNK_SIZE);
         int[] positions = NativeWorld.nativeGetChunkPositions();
@@ -558,7 +806,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         GLES20.glViewport(0, 0, safeWidth, safeHeight);
         float aspect = (float) safeWidth / (float) safeHeight;
         projection = perspective(aspect,
-                (float) Math.toRadians(fieldOfView), 0.05f, 320.0f);
+                (float) Math.toRadians(fieldOfView), 0.05f, 64.0f);
         viewModelProjection = perspective(aspect,
                 (float) Math.toRadians(68.0f), 0.05f, 8.0f);
     }
@@ -577,9 +825,12 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
             updatePlayerState(NativeWorld.nativeStepPlayer(
                     moveForward, moveStrafe, jumpHeld, yaw, pitch));
             updateDroppedItems();
+            worldTimeTicks = (worldTimeTicks + 1L) % DAY_LENGTH_TICKS;
+            updateSheep();
             tickAccumulator -= 0.05;
         }
         updateWalkAnimation((float) elapsed);
+        updateDayNight();
 
         processCompletedWorldStream();
         processCompletedLightingRefresh();
@@ -614,10 +865,11 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId);
         GLES20.glUniform1i(samplerLocation, 0);
-        GLES20.glUniform3f(fogColorLocation, 0.50f, 0.70f, 0.91f);
+        GLES20.glUniform3f(fogColorLocation, fogRed, fogGreen, fogBlue);
         GLES20.glUniform3f(cameraPositionLocation, cameraX, cameraY, cameraZ);
         GLES20.glUniform1f(fogStartLocation, FOG_START);
         GLES20.glUniform1f(fogEndLocation, FOG_END);
+        GLES20.glUniform1f(worldBrightnessLocation, worldBrightness);
 
         for (ChunkGpuMesh chunk : gpuChunkMeshes.values()) {
             if (!chunkIntersectsFrustum(frustumPlanes, chunk)) {
@@ -641,6 +893,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
 
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
         renderDroppedItems(mvp, cameraX, cameraY, cameraZ);
+        renderSheep(mvp, cameraX, cameraY, cameraZ);
 
         if (cameraDistance > 0.9f) {
             renderThirdPersonPlayer(mvp, cameraX, cameraY, cameraZ);
@@ -666,6 +919,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         }
         walkSwing = (float) Math.sin(walkPhase) * walkBlend;
         walkBob = (float) Math.abs(Math.cos(walkPhase * 2.0f)) * 0.018f * walkBlend;
+        heldSwayPhase += elapsed * (walkBlend > 0.02f ? 1.35f : 0.48f);
     }
 
     private void requestWorldStreamBeforeLeavingLoadedWindow() {
@@ -684,12 +938,11 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         int targetCenterX = currentChunkX;
         int targetCenterZ = currentChunkZ;
 
-        // The neighbouring chunk is already in the current 3x3 window. Shift the window
-        // only when the player reaches its outer chunk and approaches the far edge, giving
-        // the background generator several blocks of lead time before new terrain is needed.
-        if (playerChunkX >= currentChunkX + CHUNK_RADIUS && localX >= 10) {
+        // Shift the five-by-five window on the first outer chunk, not near its far edge.
+        // This gives newly generated chunks a whole chunk of lead time.
+        if (playerChunkX >= currentChunkX + 1 && localX >= 8) {
             targetCenterX = currentChunkX + 1;
-        } else if (playerChunkX <= currentChunkX - CHUNK_RADIUS && localX <= 5) {
+        } else if (playerChunkX <= currentChunkX - 1 && localX <= 8) {
             targetCenterX = currentChunkX - 1;
         } else if (playerChunkX > currentChunkX + CHUNK_RADIUS) {
             targetCenterX = playerChunkX;
@@ -697,9 +950,9 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
             targetCenterX = playerChunkX;
         }
 
-        if (playerChunkZ >= currentChunkZ + CHUNK_RADIUS && localZ >= 10) {
+        if (playerChunkZ >= currentChunkZ + 1 && localZ >= 8) {
             targetCenterZ = currentChunkZ + 1;
-        } else if (playerChunkZ <= currentChunkZ - CHUNK_RADIUS && localZ <= 5) {
+        } else if (playerChunkZ <= currentChunkZ - 1 && localZ <= 8) {
             targetCenterZ = currentChunkZ - 1;
         } else if (playerChunkZ > currentChunkZ + CHUNK_RADIUS) {
             targetCenterZ = playerChunkZ;
@@ -787,12 +1040,22 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         return buffers[0];
     }
 
+    private FloatBuffer obtainDynamicUploadBuffer(int floatCount) {
+        if (dynamicUploadBuffer == null || dynamicUploadCapacity < floatCount) {
+            dynamicUploadCapacity = Math.max(
+                    floatCount, Math.max(8_192, dynamicUploadCapacity * 2));
+            dynamicUploadBuffer = ByteBuffer.allocateDirect(dynamicUploadCapacity * 4)
+                    .order(ByteOrder.nativeOrder())
+                    .asFloatBuffer();
+        }
+        dynamicUploadBuffer.clear();
+        return dynamicUploadBuffer;
+    }
+
     private void uploadVertices(int buffer, float[] vertices, int usage) {
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, buffer);
-        FloatBuffer data = ByteBuffer.allocateDirect(vertices.length * 4)
-                .order(ByteOrder.nativeOrder())
-                .asFloatBuffer();
-        data.put(vertices).position(0);
+        FloatBuffer data = obtainDynamicUploadBuffer(vertices.length);
+        data.put(vertices).flip();
         GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, vertices.length * 4, data, usage);
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
     }
@@ -808,6 +1071,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         GLES20.glUniform3f(cameraPositionLocation, cameraX, cameraY, cameraZ);
         GLES20.glUniform1f(fogStartLocation, fogStart);
         GLES20.glUniform1f(fogEndLocation, fogEnd);
+        GLES20.glUniform1f(worldBrightnessLocation, worldBrightness);
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture);
         GLES20.glUniform1i(samplerLocation, 0);
@@ -830,19 +1094,16 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
     }
 
     private void renderFirstPersonHand() {
-        // Clear only depth so the view model stays in front of the world while its own
-        // six textured faces still depth-test correctly against one another.
+        // Keep the held block visible without drawing the first-person arm.
+        // Its motion is deliberately slow and subtle, following the player's movement.
         GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT);
         GLES20.glEnable(GLES20.GL_DEPTH_TEST);
-        float swing = walkSwing * 0.48f;
-        float[] armVertices = animateHeldModel(buildClipArm(), swing, walkBob);
-        heldArmVertexCount = armVertices.length / FLOATS_PER_VERTEX;
-        uploadVertices(heldArmBuffer, armVertices, GLES20.GL_DYNAMIC_DRAW);
-        drawBuffer(heldArmBuffer, heldArmVertexCount, skinTextureId,
-                viewModelProjection, 0.0f, 0.0f, 0.0f, 1000.0f, 1001.0f);
         if (selectedBlockId > 0) {
+            float sway = (float) Math.sin(heldSwayPhase);
+            float bob = (float) Math.sin(heldSwayPhase * 2.0f) * 0.006f
+                    + walkBob * 0.10f;
             float[] blockVertices = animateHeldModel(
-                    buildClipBlock(selectedBlockTile), swing, walkBob);
+                    buildClipBlock(selectedBlockTile), sway, bob);
             heldBlockVertexCount = blockVertices.length / FLOATS_PER_VERTEX;
             uploadVertices(heldBlockBuffer, blockVertices, GLES20.GL_DYNAMIC_DRAW);
             drawBuffer(heldBlockBuffer, heldBlockVertexCount, textureId,
@@ -944,10 +1205,10 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         float pivotX = 0.43f;
         float pivotY = -0.08f;
         float pivotZ = -0.98f;
-        float angle = 0.34f + swing * 0.72f;
+        float angle = 0.08f + swing * 0.12f;
         float cosX = (float) Math.cos(angle);
         float sinX = (float) Math.sin(angle);
-        float roll = -0.14f - swing * 0.10f;
+        float roll = -0.025f - swing * 0.035f;
         float cosZ = (float) Math.cos(roll);
         float sinZ = (float) Math.sin(roll);
         for (int vertex = 0; vertex < result.length / FLOATS_PER_VERTEX; vertex++) {
@@ -1276,11 +1537,15 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         }
 
         while (!pendingChunkMeshes.isEmpty()) {
-            long key = pendingChunkMeshes.removeFirst();
-            pendingChunkKeys.remove(key);
+            Long nextKey = takeNearestPendingChunkMesh();
+            if (nextKey == null) {
+                return;
+            }
+            long key = nextKey;
             boolean dirtyMesh = chunkRevisions.getOrDefault(key, 0)
                     > committedChunkRevisions.getOrDefault(key, -1);
             if (!activeChunkKeys.contains(key)
+                    || urgentMeshBuildKeys.contains(key)
                     || (gpuChunkMeshes.containsKey(key) && !dirtyMesh)) {
                 continue;
             }
@@ -1291,9 +1556,6 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
             int revision = chunkRevisions.getOrDefault(key, 0);
             meshBuildInFlight = true;
 
-            // The JNI mesh builder runs on a worker. It snapshots the native chunk data,
-            // then releases the world mutex before doing CPU work so 20 Hz player ticks
-            // and OpenGL frames are not blocked by mesh generation.
             meshExecutor.execute(() -> {
                 float[] vertices = null;
                 RuntimeException failure = null;
@@ -1306,6 +1568,35 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
             });
             return;
         }
+    }
+
+    private Long takeNearestPendingChunkMesh() {
+        int playerChunkX = Math.floorDiv((int) Math.floor(playerState[0]), CHUNK_SIZE);
+        int playerChunkZ = Math.floorDiv((int) Math.floor(playerState[2]), CHUNK_SIZE);
+        float yawRadians = (float) Math.toRadians(yaw);
+        float forwardX = -(float) Math.sin(yawRadians);
+        float forwardZ = (float) Math.cos(yawRadians);
+        Long bestKey = null;
+        float bestScore = Float.MAX_VALUE;
+
+        for (Long candidate : pendingChunkMeshes) {
+            int chunkX = (int) (candidate >> 32);
+            int chunkZ = (int) (long) candidate;
+            float dx = (chunkX - playerChunkX) * CHUNK_SIZE + 8.0f;
+            float dz = (chunkZ - playerChunkZ) * CHUNK_SIZE + 8.0f;
+            float distanceSquared = dx * dx + dz * dz;
+            float forwardDistance = dx * forwardX + dz * forwardZ;
+            float score = distanceSquared - Math.max(0.0f, forwardDistance) * 20.0f;
+            if (score < bestScore) {
+                bestScore = score;
+                bestKey = candidate;
+            }
+        }
+        if (bestKey != null) {
+            pendingChunkMeshes.remove(bestKey);
+            pendingChunkKeys.remove(bestKey);
+        }
+        return bestKey;
     }
 
     private void uploadCompletedUrgentMeshes() {
@@ -1326,6 +1617,17 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         completedMesh = null;
         meshBuildInFlight = false;
         uploadChunkMeshResult(result, false);
+    }
+
+    private FloatBuffer obtainChunkUploadBuffer(int floatCount) {
+        if (chunkUploadBuffer == null || chunkUploadCapacity < floatCount) {
+            chunkUploadCapacity = Math.max(floatCount, Math.max(16_384, chunkUploadCapacity * 2));
+            chunkUploadBuffer = ByteBuffer.allocateDirect(chunkUploadCapacity * 4)
+                    .order(ByteOrder.nativeOrder())
+                    .asFloatBuffer();
+        }
+        chunkUploadBuffer.clear();
+        return chunkUploadBuffer;
     }
 
     private void uploadChunkMeshResult(MeshBuildResult result, boolean urgent) {
@@ -1369,11 +1671,8 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         int[] buffer = new int[1];
         GLES20.glGenBuffers(1, buffer, 0);
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, buffer[0]);
-        FloatBuffer vertexBuffer = ByteBuffer
-                .allocateDirect(vertices.length * 4)
-                .order(ByteOrder.nativeOrder())
-                .asFloatBuffer();
-        vertexBuffer.put(vertices).position(0);
+        FloatBuffer vertexBuffer = obtainChunkUploadBuffer(vertices.length);
+        vertexBuffer.put(vertices).flip();
         GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, vertices.length * 4,
                 vertexBuffer, GLES20.GL_STATIC_DRAW);
 

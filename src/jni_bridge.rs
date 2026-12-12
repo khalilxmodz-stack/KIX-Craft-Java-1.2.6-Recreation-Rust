@@ -880,6 +880,90 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeStepPlayer(
 }
 
 #[no_mangle]
+pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeGetWorldTime(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+) -> jlong {
+    let guard = world_session()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    guard
+        .as_ref()
+        .map_or(0, |session| session.metadata.time) as jlong
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeGetSheepGroundY(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    x: jfloat,
+    z: jfloat,
+    start_y: jfloat,
+    grass_only: jboolean,
+) -> jfloat {
+    if !x.is_finite() || !z.is_finite() || !start_y.is_finite() {
+        return -1.0;
+    }
+
+    let guard = world_session()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(session) = guard.as_ref() else {
+        return -1.0;
+    };
+
+    let block_x = x.floor() as i32;
+    let block_z = z.floor() as i32;
+    let local_x = f64::from(x) - f64::from(block_x);
+    let local_z = f64::from(z) - f64::from(block_z);
+    let top_y = (start_y.floor() as i32).clamp(0, WORLD_HEIGHT as i32 - 1);
+    let depth = if grass_only == JNI_TRUE { 36 } else { 10 };
+    let bottom_y = top_y.saturating_sub(depth).max(0);
+
+    for block_y in (bottom_y..=top_y).rev() {
+        let position = BlockPos::new(block_x, block_y, block_z);
+        let Some(block) = session.world.get_block(position) else {
+            continue;
+        };
+        if grass_only == JNI_TRUE {
+            if block != BlockId::GRASS {
+                continue;
+            }
+        } else if block.is_air() || block.is_fluid() || !block.is_solid_for_player() {
+            continue;
+        }
+
+        let metadata = session.world.get_metadata(position).unwrap_or(0);
+        let mut surface: Option<f64> = None;
+        for shape in block.collision_boxes(metadata) {
+            if local_x >= shape.min[0]
+                && local_x <= shape.max[0]
+                && local_z >= shape.min[2]
+                && local_z <= shape.max[2]
+            {
+                let candidate = f64::from(block_y) + shape.max[1];
+                surface = Some(surface.map_or(candidate, |old| old.max(candidate)));
+            }
+        }
+        let Some(surface) = surface else {
+            continue;
+        };
+
+        if grass_only == JNI_TRUE {
+            let above = BlockPos::new(block_x, block_y + 1, block_z);
+            let above_head = BlockPos::new(block_x, block_y + 2, block_z);
+            if session.world.get_block(above) != Some(BlockId::AIR)
+                || session.world.get_block(above_head) != Some(BlockId::AIR)
+            {
+                continue;
+            }
+        }
+        return surface as f32;
+    }
+    -1.0
+}
+
+#[no_mangle]
 pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeGetPlayerState(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,

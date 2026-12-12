@@ -28,6 +28,13 @@ final class NativeWorld {
     static native float nativeGetDropCollisionTop(float x, float y, float z);
 
     /** State order: x, feetY, z, yaw, pitch, onGround, motionX, motionY, motionZ. */
+    /** Alpha world time in 20 Hz ticks, persisted in level.dat. */
+    static native long nativeGetWorldTime();
+
+    /** Finds a safe terrain surface for sheep spawning or wandering. */
+    static native float nativeGetSheepGroundY(
+            float x, float z, float startY, boolean grassOnly);
+
     static native float[] nativeGetPlayerState();
 
     /** Advances one 20 Hz simulation tick and returns the updated player state. */
