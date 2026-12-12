@@ -9,6 +9,7 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "texture/block/blocks.png"
+      - "texture/mob/char.png"
       - ".github/workflows/android-apk.yml"
   pull_request:
     paths:
@@ -30,6 +31,11 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+
+      - name: Stage classic player skin
+        run: |
+          mkdir -p android/app/src/main/assets
+          cp texture/mob/char.png android/app/src/main/assets/char.png
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
