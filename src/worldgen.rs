@@ -9,7 +9,7 @@ use std::sync::Arc;
 use crate::biome::{AlphaBiomeSource, BiomeKind};
 use crate::block::BlockId;
 use crate::chunk::Chunk;
-use crate::coordinates::{ChunkPos, LocalBlockPos};
+use crate::coordinates::{BlockPos, ChunkPos, LocalBlockPos};
 use crate::noise::OctavePerlin;
 use crate::rng::JavaRandom;
 use crate::world::World;
@@ -73,23 +73,62 @@ impl WorldGenerator {
     /// Generates one 16×128×16 chunk. Caves are carved from neighbouring source chunks.
     #[must_use]
     pub fn generate_chunk(&self, position: ChunkPos) -> Chunk {
-        let density = self.density_grid(position);
-        let mut chunk = self.create_density_terrain(position, &density);
-        self.replace_surface(position, &mut chunk);
-        self.carve_caves(position, &mut chunk);
-        self.populate_legacy_features(position, &mut chunk);
-        chunk.mark_saved();
-        chunk
+        self.generate_area(position, 0)
+            .remove_chunk(position)
+            .expect("generated area contains its center chunk")
     }
 
-    /// Generates a square loaded area around a chunk coordinate.
+    /// Generates a square area and gives population features a one-chunk staging border.
+    ///
+    /// Alpha features are generated from a population chunk but may write into a neighbouring
+    /// chunk. All terrain, surface and cave data in the staging border is prepared first; then
+    /// each population origin uses its own JavaRandom stream while writing into the shared area.
     #[must_use]
     pub fn generate_area(&self, center: ChunkPos, radius: i32) -> World {
         let radius = radius.clamp(0, 8);
+        let context_radius = radius + 1;
         let mut world = World::new();
-        for chunk_x in center.x.saturating_sub(radius)..=center.x.saturating_add(radius) {
-            for chunk_z in center.z.saturating_sub(radius)..=center.z.saturating_add(radius) {
-                world.insert_chunk(self.generate_chunk(ChunkPos::new(chunk_x, chunk_z)));
+
+        for chunk_x in center.x.saturating_sub(context_radius)
+            ..=center.x.saturating_add(context_radius)
+        {
+            for chunk_z in center.z.saturating_sub(context_radius)
+                ..=center.z.saturating_add(context_radius)
+            {
+                let position = ChunkPos::new(chunk_x, chunk_z);
+                let density = self.density_grid(position);
+                let mut chunk = self.create_density_terrain(position, &density);
+                self.replace_surface(position, &mut chunk);
+                self.carve_caves(position, &mut chunk);
+                world.insert_chunk(chunk);
+            }
+        }
+
+        for chunk_x in center.x.saturating_sub(context_radius)
+            ..=center.x.saturating_add(context_radius)
+        {
+            for chunk_z in center.z.saturating_sub(context_radius)
+                ..=center.z.saturating_add(context_radius)
+            {
+                self.populate_legacy_features(ChunkPos::new(chunk_x, chunk_z), &mut world);
+            }
+        }
+
+        let outside: Vec<_> = world
+            .chunk_positions()
+            .filter(|position| {
+                position.x < center.x.saturating_sub(radius)
+                    || position.x > center.x.saturating_add(radius)
+                    || position.z < center.z.saturating_sub(radius)
+                    || position.z > center.z.saturating_add(radius)
+            })
+            .collect();
+        for position in outside {
+            world.remove_chunk(position);
+        }
+        for position in world.chunk_positions().collect::<Vec<_>>() {
+            if let Some(chunk) = world.get_chunk_mut(position) {
+                chunk.mark_saved();
             }
         }
         world
@@ -689,7 +728,7 @@ impl WorldGenerator {
         max_x >= origin_x && min_x < origin_x + 16 && max_z >= origin_z && min_z < origin_z + 16
     }
 
-    fn populate_legacy_features(&self, position: ChunkPos, chunk: &mut Chunk) {
+    fn populate_legacy_features(&self, position: ChunkPos, world: &mut World) {
         let mut seeder = JavaRandom::new(self.seed);
         let odd_x = seeder.next_long() / 2 * 2 + 1;
         let odd_z = seeder.next_long() / 2 * 2 + 1;
@@ -706,11 +745,11 @@ impl WorldGenerator {
             let x = origin_x + random.next_int(16) as i32 + 8;
             let mut y = random.next_int(128) as i32;
             let z = origin_z + random.next_int(16) as i32 + 8;
-            while y > 0 && block_at(chunk, position, x - 8, y, z - 8).is_air() {
+            while y > 0 && block_at_world(world, x - 8, y, z - 8).is_air() {
                 y -= 1;
             }
             y -= 4;
-            carve_lake(chunk, position, &mut random, x, y, z, BlockId::WATER_STILL);
+            carve_lake(world, position, &mut random, x, y, z, BlockId::WATER_STILL);
         }
         if random.next_int(8) == 0 {
             let x = origin_x + random.next_int(16) as i32 + 8;
@@ -718,11 +757,11 @@ impl WorldGenerator {
             let mut y = random.next_int(bound) as i32;
             let z = origin_z + random.next_int(16) as i32 + 8;
             if y < SEA_LEVEL || random.next_int(10) == 0 {
-                while y > 0 && block_at(chunk, position, x - 8, y, z - 8).is_air() {
+                while y > 0 && block_at_world(world, x - 8, y, z - 8).is_air() {
                     y -= 1;
                 }
                 y -= 4;
-                carve_lake(chunk, position, &mut random, x, y, z, BlockId::LAVA_STILL);
+                carve_lake(world, position, &mut random, x, y, z, BlockId::LAVA_STILL);
             }
         }
 
@@ -730,13 +769,13 @@ impl WorldGenerator {
             let x = origin_x + random.next_int(16) as i32;
             let y = random.next_int(128) as i32;
             let z = origin_z + random.next_int(16) as i32;
-            carve_dungeon(chunk, position, &mut random, x, y, z);
+            carve_dungeon(world, position, &mut random, x, y, z);
         }
         for _ in 0..10 {
             let x = origin_x + random.next_int(16) as i32;
             let y = random.next_int(128) as i32;
             let z = origin_z + random.next_int(16) as i32;
-            carve_clay(chunk, position, &mut random, x, y, z, 32);
+            carve_clay(world, position, &mut random, x, y, z, 32);
         }
 
         for (block, count, size, max_y) in [
@@ -752,7 +791,7 @@ impl WorldGenerator {
                 let x = origin_x + random.next_int(16) as i32;
                 let y = random.next_int(max_y) as i32;
                 let z = origin_z + random.next_int(16) as i32;
-                carve_ore_vein(chunk, position, &mut random, x, y, z, block, size);
+                carve_ore_vein(world, position, &mut random, x, y, z, block, size);
             }
         }
 
@@ -791,7 +830,7 @@ impl WorldGenerator {
                 // one nextLong from the population stream. Its shape port follows next.
                 let _feature_seed = random.next_long();
             } else {
-                grow_alpha_oak_tree(chunk, position, &mut random, x, y, z);
+                grow_alpha_oak_tree(world, position, &mut random, x, y, z);
             }
         }
 
@@ -801,13 +840,13 @@ impl WorldGenerator {
             let x = origin_x + random.next_int(16) as i32 + 8;
             let y = random.next_int(128) as i32;
             let z = origin_z + random.next_int(16) as i32 + 8;
-            scatter_alpha_flower(chunk, position, &mut random, x, y, z, BlockId::DANDELION);
+            scatter_alpha_flower(world, position, &mut random, x, y, z, BlockId::DANDELION);
         }
         if random.next_int(2) == 0 {
             let x = origin_x + random.next_int(16) as i32 + 8;
             let y = random.next_int(128) as i32;
             let z = origin_z + random.next_int(16) as i32 + 8;
-            scatter_alpha_flower(chunk, position, &mut random, x, y, z, BlockId::ROSE);
+            scatter_alpha_flower(world, position, &mut random, x, y, z, BlockId::ROSE);
         }
         if random.next_int(4) == 0 {
             let x = origin_x + random.next_int(16) as i32 + 8;
@@ -827,7 +866,7 @@ impl WorldGenerator {
             let x = origin_x + random.next_int(16) as i32 + 8;
             let y = random.next_int(128) as i32;
             let z = origin_z + random.next_int(16) as i32 + 8;
-            scatter_alpha_flower(chunk, position, &mut random, x, y, z, BlockId::RED_MUSHROOM);
+            scatter_alpha_flower(world, position, &mut random, x, y, z, BlockId::RED_MUSHROOM);
         }
 
         // Reeds, pumpkin and biome snow are kept in the Alpha order; their feature
@@ -837,20 +876,20 @@ impl WorldGenerator {
             let x = origin_x + random.next_int(16) as i32 + 8;
             let y = random.next_int(128) as i32;
             let z = origin_z + random.next_int(16) as i32 + 8;
-            scatter_alpha_reeds(chunk, position, &mut random, x, y, z);
+            scatter_alpha_reeds(world, position, &mut random, x, y, z);
         }
         if random.next_int(32) == 0 {
             let x = origin_x + random.next_int(16) as i32 + 8;
             let y = random.next_int(128) as i32;
             let z = origin_z + random.next_int(16) as i32 + 8;
-            scatter_alpha_pumpkin(chunk, position, &mut random, x, y, z);
+            scatter_alpha_pumpkin(world, position, &mut random, x, y, z);
         }
         if biome == BiomeKind::Desert {
             for _ in 0..10 {
                 let x = origin_x + random.next_int(16) as i32 + 8;
                 let y = random.next_int(128) as i32;
                 let z = origin_z + random.next_int(16) as i32 + 8;
-                scatter_alpha_snow(chunk, position, &mut random, x, y, z);
+                scatter_alpha_snow(world, position, &mut random, x, y, z);
             }
         }
 
@@ -859,7 +898,7 @@ impl WorldGenerator {
             let water_bound = random.next_int(120) + 8;
             let y = random.next_int(water_bound) as i32;
             let z = origin_z + random.next_int(16) as i32 + 8;
-            place_alpha_spring(chunk, position, x, y, z, BlockId::WATER_FLOWING);
+            place_alpha_spring(world, position, x, y, z, BlockId::WATER_FLOWING);
         }
         for _ in 0..20 {
             let x = origin_x + random.next_int(16) as i32 + 8;
@@ -867,7 +906,7 @@ impl WorldGenerator {
             let lava_outer_bound = random.next_int(lava_inner_bound) + 8;
             let y = random.next_int(lava_outer_bound) as i32;
             let z = origin_z + random.next_int(16) as i32 + 8;
-            place_alpha_spring(chunk, position, x, y, z, BlockId::LAVA_FLOWING);
+            place_alpha_spring(world, position, x, y, z, BlockId::LAVA_FLOWING);
         }
     }
 }
@@ -876,7 +915,7 @@ fn surface_air_height(chunk: &Chunk, position: ChunkPos, x: i32, z: i32) -> i32 
     (1..WORLD_HEIGHT as i32)
         .rev()
         .find(|&y| {
-            let block = block_at(chunk, position, x, y, z);
+            let block = block_at_world(world, x, y, z);
             !block.is_air() && !block.is_fluid()
         })
         .map_or(0, |y| y + 1)
@@ -885,7 +924,7 @@ fn surface_air_height(chunk: &Chunk, position: ChunkPos, x: i32, z: i32) -> i32 
 /// Source-port of the ordinary Alpha tree feature. The height draw happens
 /// before all validation, exactly as in the original feature's generate method.
 fn grow_alpha_oak_tree(
-    chunk: &mut Chunk,
+    world: &mut World,
     position: ChunkPos,
     random: &mut JavaRandom,
     x: i32,
@@ -907,7 +946,7 @@ fn grow_alpha_oak_tree(
         };
         for check_x in x - radius..=x + radius {
             for check_z in z - radius..=z + radius {
-                let block = block_at(chunk, position, check_x, layer_y, check_z);
+                let block = block_at_world(world, check_x, layer_y, check_z);
                 if !block.is_air() && block != BlockId::LEAVES {
                     return false;
                 }
@@ -915,14 +954,14 @@ fn grow_alpha_oak_tree(
         }
     }
 
-    let soil = block_at(chunk, position, x, y - 1, z);
+    let soil = block_at_world(world, x, y - 1, z);
     if soil != BlockId::GRASS && soil != BlockId::DIRT {
         return false;
     }
     if y >= WORLD_HEIGHT as i32 - height - 1 {
         return false;
     }
-    set_global(chunk, position, x, y - 1, z, BlockId::DIRT);
+    set_global_world(world, x, y - 1, z, BlockId::DIRT);
 
     for leaf_y in y - 3 + height..=y + height {
         let offset = leaf_y - (y + height);
@@ -933,28 +972,28 @@ fn grow_alpha_oak_tree(
                 if is_corner && (random.next_int(2) == 0 || offset == 0) {
                     continue;
                 }
-                let existing = block_at(chunk, position, leaf_x, leaf_y, leaf_z);
+                let existing = block_at_world(world, leaf_x, leaf_y, leaf_z);
                 if existing.is_air()
                     || existing == BlockId::LEAVES
                     || !existing.is_solid_for_player()
                 {
-                    set_global(chunk, position, leaf_x, leaf_y, leaf_z, BlockId::LEAVES);
+                    set_global_world(world, leaf_x, leaf_y, leaf_z, BlockId::LEAVES);
                 }
             }
         }
     }
 
     for log_y in y..y + height {
-        let existing = block_at(chunk, position, x, log_y, z);
+        let existing = block_at_world(world, x, log_y, z);
         if existing.is_air() || existing == BlockId::LEAVES {
-            set_global(chunk, position, x, log_y, z, BlockId::LOG);
+            set_global_world(world, x, log_y, z, BlockId::LOG);
         }
     }
     true
 }
 
 fn scatter_alpha_flower(
-    chunk: &mut Chunk,
+    world: &mut World,
     position: ChunkPos,
     random: &mut JavaRandom,
     center_x: i32,
@@ -966,19 +1005,19 @@ fn scatter_alpha_flower(
         let x = center_x + random.next_int(8) as i32 - random.next_int(8) as i32;
         let y = center_y + random.next_int(4) as i32 - random.next_int(4) as i32;
         let z = center_z + random.next_int(8) as i32 - random.next_int(8) as i32;
-        if block_at(chunk, position, x, y, z).is_air()
+        if block_at_world(world, x, y, z).is_air()
             && matches!(
-                block_at(chunk, position, x, y - 1, z),
+                block_at_world(world, x, y - 1, z),
                 BlockId::GRASS | BlockId::DIRT
             )
         {
-            set_global(chunk, position, x, y, z, plant);
+            set_global_world(world, x, y, z, plant);
         }
     }
 }
 
 fn scatter_alpha_reeds(
-    chunk: &mut Chunk,
+    world: &mut World,
     position: ChunkPos,
     random: &mut JavaRandom,
     center_x: i32,
@@ -988,12 +1027,12 @@ fn scatter_alpha_reeds(
     for _ in 0..20 {
         let x = center_x + random.next_int(4) as i32 - random.next_int(4) as i32;
         let z = center_z + random.next_int(4) as i32 - random.next_int(4) as i32;
-        if !block_at(chunk, position, x, center_y, z).is_air()
+        if !block_at_world(world, x, center_y, z).is_air()
             || ![
-                block_at(chunk, position, x - 1, center_y - 1, z),
-                block_at(chunk, position, x + 1, center_y - 1, z),
-                block_at(chunk, position, x, center_y - 1, z - 1),
-                block_at(chunk, position, x, center_y - 1, z + 1),
+                block_at_world(world, x - 1, center_y - 1, z),
+                block_at_world(world, x + 1, center_y - 1, z),
+                block_at_world(world, x, center_y - 1, z - 1),
+                block_at_world(world, x, center_y - 1, z + 1),
             ]
             .iter()
             .any(|block| *block == BlockId::WATER_FLOWING || *block == BlockId::WATER_STILL)
@@ -1004,20 +1043,20 @@ fn scatter_alpha_reeds(
         let height = 2 + random.next_int(height_bound) as i32;
         for offset in 0..height {
             let target_y = center_y + offset;
-            if block_at(chunk, position, x, target_y, z).is_air()
+            if block_at_world(world, x, target_y, z).is_air()
                 && matches!(
-                    block_at(chunk, position, x, target_y - 1, z),
+                    block_at_world(world, x, target_y - 1, z),
                     BlockId::GRASS | BlockId::DIRT | BlockId::SAND | BlockId::SUGARCANE
                 )
             {
-                set_global(chunk, position, x, target_y, z, BlockId::SUGARCANE);
+                set_global_world(world, x, target_y, z, BlockId::SUGARCANE);
             }
         }
     }
 }
 
 fn scatter_alpha_pumpkin(
-    chunk: &mut Chunk,
+    world: &mut World,
     position: ChunkPos,
     random: &mut JavaRandom,
     center_x: i32,
@@ -1028,20 +1067,18 @@ fn scatter_alpha_pumpkin(
         let x = center_x + random.next_int(8) as i32 - random.next_int(8) as i32;
         let y = center_y + random.next_int(4) as i32 - random.next_int(4) as i32;
         let z = center_z + random.next_int(8) as i32 - random.next_int(8) as i32;
-        if block_at(chunk, position, x, y, z).is_air()
-            && block_at(chunk, position, x, y - 1, z) == BlockId::GRASS
+        if block_at_world(world, x, y, z).is_air()
+            && block_at_world(world, x, y - 1, z) == BlockId::GRASS
         {
-            let local = world_to_local(position, x, y, z);
-            if let Some(local) = local {
-                chunk.set_block(local, BlockId::PUMPKIN);
-                chunk.set_metadata(local, random.next_int(4) as u8);
-            }
+            let target = BlockPos::new(x, y, z);
+            world.set_block(target, BlockId::PUMPKIN);
+            world.set_metadata(target, random.next_int(4));
         }
     }
 }
 
 fn scatter_alpha_snow(
-    chunk: &mut Chunk,
+    world: &mut World,
     position: ChunkPos,
     random: &mut JavaRandom,
     center_x: i32,
@@ -1052,27 +1089,27 @@ fn scatter_alpha_snow(
         let x = center_x + random.next_int(8) as i32 - random.next_int(8) as i32;
         let y = center_y + random.next_int(4) as i32 - random.next_int(4) as i32;
         let z = center_z + random.next_int(8) as i32 - random.next_int(8) as i32;
-        if !block_at(chunk, position, x, y, z).is_air() {
+        if !block_at_world(world, x, y, z).is_air() {
             continue;
         }
         let height_bound = random.next_int(3) + 1;
         let height = 1 + random.next_int(height_bound) as i32;
         for offset in 0..height {
             let target_y = y + offset;
-            if block_at(chunk, position, x, target_y, z).is_air()
+            if block_at_world(world, x, target_y, z).is_air()
                 && matches!(
-                    block_at(chunk, position, x, target_y - 1, z),
+                    block_at_world(world, x, target_y - 1, z),
                     BlockId::GRASS | BlockId::DIRT | BlockId::STONE
                 )
             {
-                set_global(chunk, position, x, target_y, z, BlockId::SNOW_LAYER);
+                set_global_world(world, x, target_y, z, BlockId::SNOW_LAYER);
             }
         }
     }
 }
 
 fn place_alpha_spring(
-    chunk: &mut Chunk,
+    world: &mut World,
     position: ChunkPos,
     x: i32,
     y: i32,
@@ -1080,20 +1117,20 @@ fn place_alpha_spring(
     fluid: BlockId,
 ) {
     if !(1..WORLD_HEIGHT as i32 - 1).contains(&y)
-        || block_at(chunk, position, x, y + 1, z) != BlockId::STONE
-        || block_at(chunk, position, x, y - 1, z) != BlockId::STONE
+        || block_at_world(world, x, y + 1, z) != BlockId::STONE
+        || block_at_world(world, x, y - 1, z) != BlockId::STONE
     {
         return;
     }
-    let center = block_at(chunk, position, x, y, z);
+    let center = block_at_world(world, x, y, z);
     if center != BlockId::AIR && center != BlockId::STONE {
         return;
     }
     let sides = [
-        block_at(chunk, position, x - 1, y, z),
-        block_at(chunk, position, x + 1, y, z),
-        block_at(chunk, position, x, y, z - 1),
-        block_at(chunk, position, x, y, z + 1),
+        block_at_world(world, x - 1, y, z),
+        block_at_world(world, x + 1, y, z),
+        block_at_world(world, x, y, z - 1),
+        block_at_world(world, x, y, z + 1),
     ];
     let stone_count = sides
         .iter()
@@ -1101,7 +1138,7 @@ fn place_alpha_spring(
         .count();
     let air_count = sides.iter().filter(|block| **block == BlockId::AIR).count();
     if stone_count == 3 && air_count == 1 {
-        set_global(chunk, position, x, y, z, fluid);
+        set_global_world(world, x, y, z, fluid);
     }
 }
 
@@ -1153,7 +1190,7 @@ fn lerp(start: f64, end: f64, amount: f64) -> f64 {
 
 #[allow(clippy::too_many_arguments)]
 fn carve_lake(
-    chunk: &mut Chunk,
+    world: &mut World,
     position: ChunkPos,
     random: &mut JavaRandom,
     center_x: i32,
@@ -1255,11 +1292,11 @@ fn carve_lake(
                     let world_x = origin_x + x as i32;
                     let world_y = origin_y + y as i32;
                     let world_z = origin_z + z as i32;
-                    if block_at(chunk, position, world_x, world_y - 1, world_z) != BlockId::DIRT {
+                    if block_at_world(world, world_x, world_y - 1, world_z) != BlockId::DIRT {
                         continue;
                     }
                     let sky_visible = ((world_y + 1)..WORLD_HEIGHT as i32).all(|above_y| {
-                        block_at(chunk, position, world_x, above_y, world_z).light_opacity() == 0
+                        block_at_world(world, world_x, above_y, world_z).light_opacity() == 0
                     });
                     if sky_visible {
                         set_global(
@@ -1310,7 +1347,7 @@ fn consume_dungeon_loot(random: &mut JavaRandom) {
 }
 
 fn carve_dungeon(
-    chunk: &mut Chunk,
+    world: &mut World,
     position: ChunkPos,
     random: &mut JavaRandom,
     center_x: i32,
@@ -1332,7 +1369,7 @@ fn carve_dungeon(
         for y in center_y - 1..=center_y + height + 1 {
             for z in min_z..=max_z {
                 let boundary = x == min_x || x == max_x || z == min_z || z == max_z;
-                let block = block_at(chunk, position, x, y, z);
+                let block = block_at_world(world, x, y, z);
                 if y == center_y - 1 && !block.is_solid_for_player() {
                     return false;
                 }
@@ -1340,7 +1377,7 @@ fn carve_dungeon(
                     return false;
                 }
                 if boundary && y == center_y {
-                    let above = block_at(chunk, position, x, y + 1, z);
+                    let above = block_at_world(world, x, y + 1, z);
                     if block.is_air() && above.is_air() {
                         openings += 1;
                     }
@@ -1362,20 +1399,20 @@ fn carve_dungeon(
                     || y == center_y - 1
                     || y == center_y + height + 1;
                 if boundary {
-                    if y >= 0 && !block_at(chunk, position, x, y - 1, z).is_solid_for_player() {
-                        set_global(chunk, position, x, y, z, BlockId::AIR);
+                    if y >= 0 && !block_at_world(world, x, y - 1, z).is_solid_for_player() {
+                        set_global_world(world, x, y, z, BlockId::AIR);
                         continue;
                     }
-                    if !block_at(chunk, position, x, y, z).is_solid_for_player() {
+                    if !block_at_world(world, x, y, z).is_solid_for_player() {
                         continue;
                     }
                     if y == center_y - 1 && random.next_int(4) != 0 {
-                        set_global(chunk, position, x, y, z, BlockId::MOSS_STONE);
+                        set_global_world(world, x, y, z, BlockId::MOSS_STONE);
                     } else {
-                        set_global(chunk, position, x, y, z, BlockId::COBBLESTONE);
+                        set_global_world(world, x, y, z, BlockId::COBBLESTONE);
                     }
                 } else {
-                    set_global(chunk, position, x, y, z, BlockId::AIR);
+                    set_global_world(world, x, y, z, BlockId::AIR);
                 }
             }
         }
@@ -1385,18 +1422,18 @@ fn carve_dungeon(
         for _ in 0..3 {
             let x = center_x + random.next_int((radius_x * 2 + 1) as u32) as i32 - radius_x;
             let z = center_z + random.next_int((radius_z * 2 + 1) as u32) as i32 - radius_z;
-            if block_at(chunk, position, x, center_y, z).is_air() {
+            if block_at_world(world, x, center_y, z).is_air() {
                 let adjacent = [
-                    block_at(chunk, position, x - 1, center_y, z),
-                    block_at(chunk, position, x + 1, center_y, z),
-                    block_at(chunk, position, x, center_y, z - 1),
-                    block_at(chunk, position, x, center_y, z + 1),
+                    block_at_world(world, x - 1, center_y, z),
+                    block_at_world(world, x + 1, center_y, z),
+                    block_at_world(world, x, center_y, z - 1),
+                    block_at_world(world, x, center_y, z + 1),
                 ]
                 .iter()
                 .filter(|block| block.is_solid_for_player())
                 .count();
                 if adjacent == 1 {
-                    set_global(chunk, position, x, center_y, z, BlockId::CHEST);
+                    set_global_world(world, x, center_y, z, BlockId::CHEST);
                     consume_dungeon_loot(random);
                     break;
                 }
@@ -1416,7 +1453,7 @@ fn carve_dungeon(
 }
 
 fn carve_clay(
-    chunk: &mut Chunk,
+    world: &mut World,
     position: ChunkPos,
     random: &mut JavaRandom,
     center_x: i32,
@@ -1424,7 +1461,7 @@ fn carve_clay(
     center_z: i32,
     size: i32,
 ) {
-    if block_at(chunk, position, center_x, center_y, center_z) != BlockId::SAND {
+    if block_at_world(world, center_x, center_y, center_z) != BlockId::SAND {
         return;
     }
     let angle = random.next_float() * core::f32::consts::PI;
@@ -1453,9 +1490,9 @@ fn carve_clay(
                     let dy = (f64::from(y) + 0.5 - cy) / half;
                     let dz = (f64::from(z) + 0.5 - cz) / half;
                     if dx * dx + dy * dy + dz * dz < 1.0
-                        && block_at(chunk, position, x, y, z) == BlockId::SAND
+                        && block_at_world(world, x, y, z) == BlockId::SAND
                     {
-                        set_global(chunk, position, x, y, z, BlockId::CLAY);
+                        set_global_world(world, x, y, z, BlockId::CLAY);
                     }
                 }
             }
@@ -1465,7 +1502,7 @@ fn carve_clay(
 
 #[allow(clippy::too_many_arguments)]
 fn carve_ore_vein(
-    chunk: &mut Chunk,
+    world: &mut World,
     position: ChunkPos,
     random: &mut JavaRandom,
     start_x: i32,
@@ -1502,9 +1539,9 @@ fn carve_ore_vein(
                     let dy = (f64::from(y) + 0.5 - cy) / half;
                     let dz = (f64::from(z) + 0.5 - cz) / half;
                     if dx * dx + dy * dy + dz * dz < 1.0
-                        && block_at(chunk, position, x, y, z) == BlockId::STONE
+                        && block_at_world(world, x, y, z) == BlockId::STONE
                     {
-                        set_global(chunk, position, x, y, z, ore);
+                        set_global_world(world, x, y, z, ore);
                     }
                 }
             }
@@ -1534,6 +1571,14 @@ fn set_global(chunk: &mut Chunk, position: ChunkPos, x: i32, y: i32, z: i32, blo
     if let Some(local) = world_to_local(position, x, y, z) {
         chunk.set_block(local, block);
     }
+}
+
+fn block_at_world(world: &World, x: i32, y: i32, z: i32) -> BlockId {
+    world.get_block(BlockPos::new(x, y, z)).unwrap_or(BlockId::AIR)
+}
+
+fn set_global_world(world: &mut World, x: i32, y: i32, z: i32, block: BlockId) {
+    world.set_block(BlockPos::new(x, y, z), block);
 }
 
 #[cfg(test)]
@@ -1571,6 +1616,21 @@ mod tests {
         assert!((0..16).any(|x| (0..16).any(|z| {
             chunk.get_block(LocalBlockPos::new(x, 68, z).unwrap()) == BlockId::LEAVES
         })));
+    }
+
+    #[test]
+    fn population_feature_writes_cross_chunk_boundaries() {
+        let mut world = crate::world::World::new();
+        let left = ChunkPos::new(0, 0);
+        let right = ChunkPos::new(1, 0);
+        world.insert_chunk(Chunk::new(left));
+        world.insert_chunk(Chunk::new(right));
+
+        super::set_global_world(&mut world, 16, 40, 7, BlockId::LOG);
+        assert_eq!(
+            world.get_block(BlockPos::new(16, 40, 7)),
+            Some(BlockId::LOG)
+        );
     }
 
     #[test]
@@ -1645,8 +1705,11 @@ mod tests {
         }
         let protected = LocalBlockPos::new(8, 66, 8).unwrap();
         chunk.set_block(protected, BlockId::STONE);
+        let mut world = crate::world::World::new();
+        world.insert_chunk(chunk);
         let mut random = crate::rng::JavaRandom::new(9876);
-        super::carve_clay(&mut chunk, position, &mut random, 0, 64, 0, 32);
+        super::carve_clay(&mut world, position, &mut random, 0, 64, 0, 32);
+        let chunk = world.get_chunk(position).expect("clay chunk remains loaded");
         assert_eq!(chunk.get_block(protected), BlockId::STONE);
         let clay_count = chunk
             .to_raw_bytes()
