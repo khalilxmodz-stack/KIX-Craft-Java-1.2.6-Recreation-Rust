@@ -38,6 +38,8 @@ jobs:
           cp texture/mob/*.png android/app/src/main/assets/
           cp texture/gui/gui.png android/app/src/main/assets/gui.png
           cp texture/gui/inventory.png android/app/src/main/assets/inventory.png
+          cp texture/gui/icons.png android/app/src/main/assets/icons.png
+          cp texture/environment/clouds.png android/app/src/main/assets/clouds.png
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
