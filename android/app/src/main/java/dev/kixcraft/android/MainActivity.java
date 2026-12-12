@@ -209,7 +209,7 @@ public final class MainActivity extends Activity {
 
         knob.setTranslationX(dx);
         knob.setTranslationY(dy);
-        joystickStrafe = Math.max(-1.0f, Math.min(1.0f, dx / radius));
+        joystickStrafe = Math.max(-1.0f, Math.min(1.0f, -dx / radius));
         joystickForward = Math.max(-1.0f, Math.min(1.0f, -dy / radius));
         publishMovement();
     }
