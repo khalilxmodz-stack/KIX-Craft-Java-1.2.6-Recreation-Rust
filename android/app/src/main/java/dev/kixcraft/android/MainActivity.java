@@ -268,64 +268,6 @@ public final class MainActivity extends Activity {
         return button;
     }
 
-    private Button createHoldButton(String label, Runnable onDown, Runnable onUp) {
-        Button button = new Button(this);
-        button.setText(label);
-        button.setAllCaps(false);
-        button.setTextSize(19.0f);
-        button.setMinWidth(dp(64));
-        button.setMinimumWidth(dp(64));
-        button.setMinHeight(dp(54));
-        button.setMinimumHeight(dp(54));
-        button.setTextColor(Color.WHITE);
-        button.setBackground(roundedBackground(0xCC263C4D, 0x99C5D5E0));
-        button.setPadding(dp(5), 0, dp(5), 0);
-        final int[] activePointerId = {-1};
-        button.setOnTouchListener((view, event) -> {
-            int action = event.getActionMasked();
-            int actionIndex = event.getActionIndex();
-            if (action == MotionEvent.ACTION_DOWN) {
-                activePointerId[0] = event.getPointerId(0);
-                view.setAlpha(0.68f);
-                view.setScaleX(0.96f);
-                view.setScaleY(0.96f);
-                onDown.run();
-                publishMovement();
-            } else if (action == MotionEvent.ACTION_POINTER_DOWN
-                    && activePointerId[0] == -1) {
-                activePointerId[0] = event.getPointerId(actionIndex);
-                view.setAlpha(0.68f);
-                view.setScaleX(0.96f);
-                view.setScaleY(0.96f);
-                onDown.run();
-                publishMovement();
-            } else if (action == MotionEvent.ACTION_POINTER_UP
-                    && event.getPointerId(actionIndex) == activePointerId[0]) {
-                int replacement = actionIndex == 0 ? 1 : 0;
-                if (replacement < event.getPointerCount()) {
-                    activePointerId[0] = event.getPointerId(replacement);
-                } else {
-                    activePointerId[0] = -1;
-                    view.setAlpha(1.0f);
-                    view.setScaleX(1.0f);
-                    view.setScaleY(1.0f);
-                    onUp.run();
-                }
-                publishMovement();
-            } else if (action == MotionEvent.ACTION_UP
-                    || action == MotionEvent.ACTION_CANCEL) {
-                activePointerId[0] = -1;
-                view.setAlpha(1.0f);
-                view.setScaleX(1.0f);
-                view.setScaleY(1.0f);
-                onUp.run();
-                publishMovement();
-            }
-            return true;
-        });
-        return button;
-    }
-
     private Button createActionButton(String label, Runnable action) {
         Button button = new Button(this);
         button.setText(label);
