@@ -30,11 +30,12 @@ import javax.microedition.khronos.opengles.GL10;
 
 final class KixGlRenderer implements GLSurfaceView.Renderer {
     private static final int CHUNK_SIZE = 16;
-    private static final int CHUNK_RADIUS = 2;
+    private final int chunkRadius;
     private static final int FLOATS_PER_VERTEX = 9;
     private static final int STRIDE_BYTES = FLOATS_PER_VERTEX * 4;
-    private static final float FOG_START = 22.0f;
-    private static final float FOG_END = 46.0f;
+    private final float fogStartDistance;
+    private final float fogEndDistance;
+    private float inputSensitivity;
     private static final long DAY_LENGTH_TICKS = 24_000L;
     private static final long WORLD_SEED = 0x4B49584352414654L;
 
@@ -138,10 +139,9 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
     private int heldBlockBuffer;
     private int playerItemBuffer;
     private int droppedItemBuffer;
-    private int sheepModelBuffer;
-    private int sheepFurBuffer;
-    private int sheepTextureId;
-    private int sheepFurTextureId;
+    private int mobModelBuffer;
+    private int mobFurBuffer;
+    private int mobAtlasTextureId;
     private FloatBuffer chunkUploadBuffer;
     private int chunkUploadCapacity;
     private FloatBuffer dynamicUploadBuffer;
@@ -164,11 +164,11 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
     private int fogEndLocation;
     private int worldBrightnessLocation;
     private final ArrayList<DroppedBlockItem> droppedItems = new ArrayList<>();
-    private final ArrayList<SheepEntity> sheepEntities = new ArrayList<>();
+    private final ArrayList<MobEntity> mobEntities = new ArrayList<>();
     private long worldTimeTicks;
-    private int sheepSpawnCooldownTicks;
-    private int sheepAiTick;
-    private int sheepRandomState = 0x51EE1234;
+    private int mobSpawnCooldownTicks;
+    private int mobAiTick;
+    private int mobRandomState = 0x51EE1234;
     private float heldSwayPhase;
     private float worldBrightness = 1.0f;
     private float fogRed = 0.50f;
@@ -188,9 +188,13 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
     private float fieldOfView = 70.0f;
     private boolean worldReady;
 
-    KixGlRenderer(Context context, String savePath) {
+    KixGlRenderer(Context context, String savePath, int requestedChunkRadius, float sensitivity) {
         this.context = context.getApplicationContext();
         this.savePath = savePath;
+        this.chunkRadius = Math.max(2, Math.min(4, requestedChunkRadius));
+        this.fogStartDistance = this.chunkRadius * 8.0f + 6.0f;
+        this.fogEndDistance = this.chunkRadius * 16.0f + 14.0f;
+        this.inputSensitivity = clamp(sensitivity, 0.25f, 2.0f);
     }
 
     void setFpsView(TextView view) {
@@ -201,7 +205,32 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         void onPickup(long entityId, int blockId, int textureTile);
     }
 
-    private static final class SheepEntity {
+    private enum MobKind {
+        SHEEP(0, false, true),
+        PIG(2, false, true),
+        COW(3, false, true),
+        CHICKEN(4, false, true),
+        CREEPER(5, true, true),
+        ZOMBIE(6, true, true),
+        SKELETON(7, true, true),
+        SPIDER(8, true, true),
+        SLIME(10, true, false),
+        GHAST(11, true, false),
+        PIG_ZOMBIE(13, true, true);
+
+        final int textureSlot;
+        final boolean hostile;
+        final boolean grassSpawn;
+
+        MobKind(int textureSlot, boolean hostile, boolean grassSpawn) {
+            this.textureSlot = textureSlot;
+            this.hostile = hostile;
+            this.grassSpawn = grassSpawn;
+        }
+    }
+
+    private static final class MobEntity {
+        final MobKind kind;
         float x;
         float y;
         float z;
@@ -210,8 +239,10 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         float walkBlend;
         int wanderTicks;
         int ageTicks;
+        int attackTicks;
 
-        SheepEntity(float x, float y, float z, float yaw) {
+        MobEntity(MobKind kind, float x, float y, float z, float yaw) {
+            this.kind = kind;
             this.x = x;
             this.y = y;
             this.z = z;
@@ -417,200 +448,428 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         GLES20.glClearColor(fogRed, fogGreen, fogBlue, 1.0f);
     }
 
-    private int nextSheepRandom() {
-        sheepRandomState = sheepRandomState * 1_664_525 + 1_013_904_223;
-        return sheepRandomState;
+    private int nextMobRandom() {
+        mobRandomState = mobRandomState * 1_664_525 + 1_013_904_223;
+        return mobRandomState;
     }
 
-    private void trySpawnSheep() {
-        if (sheepEntities.size() >= 5) {
+    private int countMobs(boolean hostile) {
+        int count = 0;
+        for (MobEntity mob : mobEntities) {
+            if (mob.kind.hostile == hostile) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private void trySpawnMob() {
+        if (mobEntities.size() >= 12) {
             return;
         }
-        int random = nextSheepRandom();
-        float angle = ((random >>> 1) & 0x7FFFFFFF) / 2147483647.0f
-                * (float) (Math.PI * 2.0);
-        float distance = 8.0f + ((nextSheepRandom() >>> 1) % 16);
+        boolean dark = worldBrightness < 0.34f;
+        MobKind kind;
+        int roll = (nextMobRandom() >>> 1) % 100;
+        if (dark && countMobs(true) < 6 && roll < 62) {
+            if (roll < 8 && playerState[1] < 18.0f) {
+                kind = MobKind.SLIME;
+            } else if (roll < 24) {
+                kind = MobKind.CREEPER;
+            } else if (roll < 40) {
+                kind = MobKind.ZOMBIE;
+            } else if (roll < 52) {
+                kind = MobKind.SKELETON;
+            } else {
+                kind = MobKind.SPIDER;
+            }
+        } else {
+            if (countMobs(false) >= 6) {
+                return;
+            }
+            int passive = (nextMobRandom() >>> 1) % 4;
+            kind = passive == 0 ? MobKind.SHEEP
+                    : passive == 1 ? MobKind.PIG
+                    : passive == 2 ? MobKind.COW : MobKind.CHICKEN;
+        }
+
+        float angle = ((nextMobRandom() >>> 1) % 6283) * 0.001f;
+        float distance = 8.0f + ((nextMobRandom() >>> 1) % 14);
         float x = playerState[0] + (float) Math.cos(angle) * distance;
         float z = playerState[2] + (float) Math.sin(angle) * distance;
         float groundY = NativeWorld.nativeGetSheepGroundY(
-                x, z, playerState[1] + 12.0f, true);
+                x, z, playerState[1] + 12.0f, kind.grassSpawn);
         if (groundY < 0.0f) {
             return;
         }
-        for (SheepEntity other : sheepEntities) {
+        for (MobEntity other : mobEntities) {
             float dx = x - other.x;
             float dz = z - other.z;
-            if (dx * dx + dz * dz < 36.0f) {
+            if (dx * dx + dz * dz < 25.0f) {
                 return;
             }
         }
-        sheepEntities.add(new SheepEntity(x, groundY, z, angle * (180.0f / (float) Math.PI)));
+        mobEntities.add(new MobEntity(
+                kind, x, groundY, z, angle * (180.0f / (float) Math.PI)));
     }
 
-    private void updateSheep() {
-        sheepAiTick++;
-        if (++sheepSpawnCooldownTicks >= 80) {
-            sheepSpawnCooldownTicks = 0;
-            trySpawnSheep();
+    private void updateMobs() {
+        mobAiTick++;
+        if (++mobSpawnCooldownTicks >= 100) {
+            mobSpawnCooldownTicks = 0;
+            trySpawnMob();
         }
+        boolean dark = worldBrightness < 0.34f;
 
-        for (int index = sheepEntities.size() - 1; index >= 0; index--) {
-            SheepEntity sheep = sheepEntities.get(index);
-            sheep.ageTicks++;
-            float playerDx = sheep.x - playerState[0];
-            float playerDz = sheep.z - playerState[2];
-            if (playerDx * playerDx + playerDz * playerDz > 2_500.0f) {
-                sheepEntities.remove(index);
+        for (int index = mobEntities.size() - 1; index >= 0; index--) {
+            MobEntity mob = mobEntities.get(index);
+            mob.ageTicks++;
+            float dx = playerState[0] - mob.x;
+            float dz = playerState[2] - mob.z;
+            float distanceSquared = dx * dx + dz * dz;
+            if (distanceSquared > 3_600.0f || mob.y < -8.0f) {
+                mobEntities.remove(index);
                 continue;
             }
 
-            if (sheep.wanderTicks <= 0) {
-                sheep.yaw = ((nextSheepRandom() >>> 1) % 6283) * 0.1f;
-                sheep.wanderTicks = 24 + ((nextSheepRandom() >>> 1) % 80);
+            boolean hostileActive = mob.kind.hostile && dark
+                    && distanceSquared < 400.0f;
+            boolean passiveFlee = !mob.kind.hostile && distanceSquared < 16.0f;
+            if (hostileActive || passiveFlee) {
+                float sign = passiveFlee ? -1.0f : 1.0f;
+                mob.yaw = (float) Math.toDegrees(
+                        Math.atan2(-dx * sign, dz * sign));
+                mob.wanderTicks = Math.max(mob.wanderTicks, 2);
+            } else if (mob.wanderTicks <= 0) {
+                mob.yaw = ((nextMobRandom() >>> 1) % 6283) * 0.1f;
+                mob.wanderTicks = 24 + ((nextMobRandom() >>> 1) % 80);
             }
-            sheep.wanderTicks--;
+            mob.wanderTicks--;
 
-            if (sheepAiTick % 5 == 0) {
-                float heading = (float) Math.toRadians(sheep.yaw);
-                float speed = 0.022f;
-                float nextX = sheep.x - (float) Math.sin(heading) * speed;
-                float nextZ = sheep.z + (float) Math.cos(heading) * speed;
-                float groundY = NativeWorld.nativeGetSheepGroundY(
-                        nextX, nextZ, sheep.y + 2.0f, false);
-                if (groundY >= 0.0f && Math.abs(groundY - sheep.y) <= 0.55f) {
-                    sheep.x = nextX;
-                    sheep.z = nextZ;
-                    sheep.y = groundY;
-                    sheep.walkBlend += (1.0f - sheep.walkBlend) * 0.45f;
-                    sheep.walkPhase += 0.48f;
-                } else {
-                    sheep.wanderTicks = 0;
-                    sheep.walkBlend *= 0.45f;
+            if (mobAiTick % 5 == 0) {
+                float heading = (float) Math.toRadians(mob.yaw);
+                float speed = hostileActive ? 0.034f
+                        : passiveFlee ? 0.038f : 0.018f;
+                if (mob.kind == MobKind.SPIDER && hostileActive) {
+                    speed *= 1.5f;
                 }
+                float nextX = mob.x - (float) Math.sin(heading) * speed;
+                float nextZ = mob.z + (float) Math.cos(heading) * speed;
+                float groundY = NativeWorld.nativeGetSheepGroundY(
+                        nextX, nextZ, mob.y + 2.0f, mob.kind.grassSpawn);
+                if (groundY >= 0.0f && Math.abs(groundY - mob.y) <= 0.75f) {
+                    mob.x = nextX;
+                    mob.z = nextZ;
+                    mob.y = groundY;
+                    mob.walkBlend += (1.0f - mob.walkBlend) * 0.42f;
+                    mob.walkPhase += hostileActive || passiveFlee ? 0.62f : 0.43f;
+                } else {
+                    mob.wanderTicks = 0;
+                    mob.walkBlend *= 0.42f;
+                }
+            } else {
+                mob.walkBlend *= 0.96f;
+            }
+            if (mob.kind == MobKind.CREEPER && hostileActive) {
+                mob.attackTicks = Math.min(30, mob.attackTicks + 1);
+            } else {
+                mob.attackTicks = Math.max(0, mob.attackTicks - 1);
             }
         }
     }
 
-    private float[][] sheepBodyUvs() {
-        return new float[][] {
-                pixelRect(32, 8, 8, 8, 64, 32),
-                pixelRect(40, 8, 8, 8, 64, 32),
-                pixelRect(48, 8, 8, 8, 64, 32),
-                pixelRect(56, 8, 8, 8, 64, 32),
-                pixelRect(40, 0, 8, 8, 64, 32),
-                pixelRect(48, 0, 8, 8, 64, 32)
+    private float[] mobPixelRect(int textureSlot, int x, int y, int width, int height) {
+        return new float[] {
+                (textureSlot * 64.0f + x + 0.5f) / 1024.0f,
+                (y + 0.5f) / 32.0f,
+                (textureSlot * 64.0f + x + width - 0.5f) / 1024.0f,
+                (y + height - 0.5f) / 32.0f
         };
     }
 
-    private float[][] sheepHeadUvs() {
+    private float[][] mobBoxUvs(
+            int textureSlot, int x, int y, int width, int height, int depth) {
+        int furthestX = x + width + depth * 2;
+        int furthestY = y + height + depth;
+        if (x < 0 || y < 0 || furthestX > 64 || furthestY > 32) {
+            float[] fallback = mobPixelRect(textureSlot, 0, 0, 8, 8);
+            return new float[][] {fallback, fallback, fallback, fallback, fallback, fallback};
+        }
         return new float[][] {
-                pixelRect(8, 0, 8, 8, 64, 32),
-                pixelRect(0, 0, 8, 8, 64, 32),
-                pixelRect(16, 0, 8, 8, 64, 32),
-                pixelRect(8, 0, 8, 8, 64, 32),
-                pixelRect(8, 8, 8, 8, 64, 32),
-                pixelRect(16, 8, 8, 8, 64, 32)
+                mobPixelRect(textureSlot, x + depth, y + depth, width, height),
+                mobPixelRect(textureSlot, x + depth + width + depth,
+                        y + depth, width, height),
+                mobPixelRect(textureSlot, x, y + depth, depth, height),
+                mobPixelRect(textureSlot, x + depth + width, y + depth, depth, height),
+                mobPixelRect(textureSlot, x + depth, y, width, depth),
+                mobPixelRect(textureSlot, x + depth + width, y, width, depth)
         };
     }
 
-    private float[][] sheepLegUvs() {
-        return new float[][] {
-                pixelRect(0, 16, 4, 6, 64, 32),
-                pixelRect(4, 16, 4, 6, 64, 32),
-                pixelRect(8, 16, 4, 6, 64, 32),
-                pixelRect(12, 16, 4, 6, 64, 32),
-                pixelRect(0, 22, 4, 4, 64, 32),
-                pixelRect(4, 22, 4, 4, 64, 32)
-        };
+    private float[][] mobSimpleUvs(int textureSlot, int x, int y, int width, int height) {
+        float[] rect = mobPixelRect(textureSlot, x, y, width, height);
+        return new float[][] {rect, rect, rect, rect, rect, rect};
     }
 
-    private float[][] sheepFurBodyUvs() {
-        return new float[][] {
-                pixelRect(32, 8, 8, 8, 64, 32),
-                pixelRect(40, 8, 8, 8, 64, 32),
-                pixelRect(48, 8, 8, 8, 64, 32),
-                pixelRect(56, 8, 8, 8, 64, 32),
-                pixelRect(40, 0, 8, 8, 64, 32),
-                pixelRect(48, 0, 8, 8, 64, 32)
-        };
+    private void appendMobBox(
+            FloatBuilder builder, MobEntity mob, float modelYaw,
+            float minX, float minY, float minZ,
+            float maxX, float maxY, float maxZ,
+            int textureSlot, int texX, int texY, int width, int height, int depth) {
+        appendBox(builder, mob.x, mob.y, mob.z, modelYaw,
+                minX, minY, minZ, maxX, maxY, maxZ,
+                mobBoxUvs(textureSlot, texX, texY, width, height, depth));
     }
 
-    private float[][] sheepFurHeadUvs() {
-        return new float[][] {
-                pixelRect(8, 0, 8, 8, 64, 32),
-                pixelRect(0, 0, 8, 8, 64, 32),
-                pixelRect(16, 0, 8, 8, 64, 32),
-                pixelRect(8, 0, 8, 8, 64, 32),
-                pixelRect(8, 8, 8, 8, 64, 32),
-                pixelRect(16, 8, 8, 8, 64, 32)
-        };
+    private void appendMobLeg(
+            FloatBuilder builder, MobEntity mob, float modelYaw,
+            float centerX, float centerZ, float width, float height, float depth,
+            float swing, int textureSlot, int texX, int texY,
+            int texWidth, int texHeight, int texDepth) {
+        appendRotatedBox(builder, mob.x, mob.y, mob.z, modelYaw,
+                centerX - width * 0.5f, 0.0f, centerZ - depth * 0.5f,
+                centerX + width * 0.5f, height, centerZ + depth * 0.5f,
+                centerX, height * 0.88f, centerZ, swing,
+                mobBoxUvs(textureSlot, texX, texY, texWidth, texHeight, texDepth));
     }
 
-    private void appendSheepBody(FloatBuilder builder, SheepEntity sheep, boolean furLayer) {
-        float yawRadians = (float) Math.toRadians(sheep.yaw);
-        if (furLayer) {
-            appendBox(builder, sheep.x, sheep.y, sheep.z, yawRadians,
-                    -0.37f, 0.33f, -0.29f, 0.37f, 0.98f, 0.55f,
-                    sheepFurBodyUvs());
-            appendBox(builder, sheep.x, sheep.y, sheep.z, yawRadians,
-                    -0.22f, 0.72f, -0.70f, 0.22f, 1.18f, -0.16f,
-                    sheepFurHeadUvs());
+    private void appendSheepModel(FloatBuilder builder, MobEntity mob, boolean fur) {
+        float yaw = (float) Math.toRadians(mob.yaw);
+        if (fur) {
+            appendMobBox(builder, mob, yaw,
+                    -0.36f, 0.38f, -0.43f, 0.36f, 0.96f, 0.43f,
+                    1, 28, 8, 8, 8, 12);
+            appendMobBox(builder, mob, yaw,
+                    -0.24f, 0.70f, 0.34f, 0.24f, 1.08f, 0.80f,
+                    1, 0, 0, 6, 6, 8);
             return;
         }
-
-        appendBox(builder, sheep.x, sheep.y, sheep.z, yawRadians,
-                -0.34f, 0.36f, -0.26f, 0.34f, 0.95f, 0.52f,
-                sheepBodyUvs());
-        appendBox(builder, sheep.x, sheep.y, sheep.z, yawRadians,
-                -0.20f, 0.74f, -0.67f, 0.20f, 1.15f, -0.18f,
-                sheepHeadUvs());
-
-        float gait = (float) Math.sin(sheep.walkPhase) * 0.25f * sheep.walkBlend;
-        float[][] legUvs = sheepLegUvs();
-        appendRotatedBox(builder, sheep.x, sheep.y, sheep.z, yawRadians,
-                -0.29f, 0.04f, -0.23f, -0.13f, 0.45f, -0.07f,
-                -0.21f, 0.43f, -0.15f, gait, legUvs);
-        appendRotatedBox(builder, sheep.x, sheep.y, sheep.z, yawRadians,
-                0.13f, 0.04f, -0.23f, 0.29f, 0.45f, -0.07f,
-                0.21f, 0.43f, -0.15f, -gait, legUvs);
-        appendRotatedBox(builder, sheep.x, sheep.y, sheep.z, yawRadians,
-                -0.29f, 0.04f, 0.30f, -0.13f, 0.45f, 0.46f,
-                -0.21f, 0.43f, 0.38f, -gait, legUvs);
-        appendRotatedBox(builder, sheep.x, sheep.y, sheep.z, yawRadians,
-                0.13f, 0.04f, 0.30f, 0.29f, 0.45f, 0.46f,
-                0.21f, 0.43f, 0.38f, gait, legUvs);
+        appendMobBox(builder, mob, yaw,
+                -0.32f, 0.38f, -0.40f, 0.32f, 0.94f, 0.40f,
+                0, 28, 8, 8, 8, 12);
+        appendMobBox(builder, mob, yaw,
+                -0.22f, 0.70f, 0.31f, 0.22f, 1.06f, 0.77f,
+                0, 0, 0, 6, 6, 8);
+        float gait = (float) Math.sin(mob.walkPhase) * 0.32f * mob.walkBlend;
+        appendMobLeg(builder, mob, yaw, -0.20f, -0.27f, 0.16f, 0.38f, 0.16f,
+                gait, 0, 0, 16, 4, 6, 4);
+        appendMobLeg(builder, mob, yaw, 0.20f, -0.27f, 0.16f, 0.38f, 0.16f,
+                -gait, 0, 0, 16, 4, 6, 4);
+        appendMobLeg(builder, mob, yaw, -0.20f, 0.27f, 0.16f, 0.38f, 0.16f,
+                -gait, 0, 0, 16, 4, 6, 4);
+        appendMobLeg(builder, mob, yaw, 0.20f, 0.27f, 0.16f, 0.38f, 0.16f,
+                gait, 0, 0, 16, 4, 6, 4);
     }
 
-    private void renderSheep(float[] mvp, float cameraX, float cameraY, float cameraZ) {
-        if (sheepEntities.isEmpty()) {
+    private void appendPassiveMobModel(FloatBuilder out, MobEntity mob) {
+        float yaw = (float) Math.toRadians(mob.yaw);
+        float gait = (float) Math.sin(mob.walkPhase) * 0.34f * mob.walkBlend;
+        if (mob.kind == MobKind.PIG) {
+            appendMobBox(out, mob, yaw,
+                    -0.31f, 0.35f, -0.38f, 0.31f, 0.84f, 0.38f,
+                    2, 28, 8, 10, 8, 8);
+            appendMobBox(out, mob, yaw,
+                    -0.25f, 0.58f, 0.28f, 0.25f, 0.98f, 0.73f,
+                    2, 0, 0, 8, 8, 8);
+            appendMobBox(out, mob, yaw,
+                    -0.14f, 0.60f, 0.68f, 0.14f, 0.77f, 0.78f,
+                    2, 0, 16, 4, 4, 2);
+        } else if (mob.kind == MobKind.COW) {
+            appendMobBox(out, mob, yaw,
+                    -0.38f, 0.34f, -0.39f, 0.38f, 1.10f, 0.39f,
+                    3, 18, 4, 10, 10, 8);
+            appendMobBox(out, mob, yaw,
+                    -0.25f, 0.90f, 0.34f, 0.25f, 1.37f, 0.75f,
+                    3, 0, 0, 6, 6, 6);
+            appendMobBox(out, mob, yaw,
+                    -0.38f, 1.20f, 0.47f, -0.27f, 1.38f, 0.61f,
+                    3, 0, 0, 4, 4, 4);
+            appendMobBox(out, mob, yaw,
+                    0.27f, 1.20f, 0.47f, 0.38f, 1.38f, 0.61f,
+                    3, 0, 0, 4, 4, 4);
+        } else {
+            appendMobBox(out, mob, yaw,
+                    -0.18f, 0.30f, -0.20f, 0.18f, 0.70f, 0.20f,
+                    4, 0, 12, 6, 8, 6);
+            appendMobBox(out, mob, yaw,
+                    -0.14f, 0.60f, 0.12f, 0.14f, 0.94f, 0.44f,
+                    4, 0, 0, 4, 6, 3);
+            appendMobBox(out, mob, yaw,
+                    -0.09f, 0.61f, 0.40f, 0.09f, 0.73f, 0.49f,
+                    4, 14, 0, 4, 2, 2);
+            appendMobBox(out, mob, yaw,
+                    -0.045f, 0.50f, 0.39f, 0.045f, 0.61f, 0.45f,
+                    4, 14, 4, 2, 2, 2);
+            appendMobBox(out, mob, yaw,
+                    -0.24f, 0.48f, -0.08f, -0.15f, 0.75f, 0.08f,
+                    4, 24, 0, 4, 6, 2);
+            appendMobBox(out, mob, yaw,
+                    0.15f, 0.48f, -0.08f, 0.24f, 0.75f, 0.08f,
+                    4, 24, 0, 4, 6, 2);
+        }
+        for (int i = 0; i < 4; i++) {
+            float x = (i % 2 == 0 ? -0.20f : 0.20f);
+            float z = (i < 2 ? -0.25f : 0.25f);
+            int slot = mob.kind.textureSlot;
+            int texX = slot == 4 ? 0 : 0;
+            appendMobLeg(out, mob, yaw, x, z, 0.15f, 0.36f, 0.15f,
+                    (i == 0 || i == 3) ? gait : -gait,
+                    slot, texX, 16, 4, 6, 4);
+        }
+    }
+
+    private void appendHumanoidMobModel(FloatBuilder out, MobEntity mob) {
+        float yaw = (float) Math.toRadians(mob.yaw);
+        int slot = mob.kind.textureSlot;
+        boolean skeleton = mob.kind == MobKind.SKELETON;
+        float gait = (float) Math.sin(mob.walkPhase) * 0.42f * mob.walkBlend;
+        float armWidth = skeleton ? 0.10f : 0.18f;
+        appendMobBox(out, mob, yaw,
+                -0.25f, 1.48f, -0.25f, 0.25f, 1.98f, 0.25f,
+                slot, 0, 0, 8, 8, 8);
+        appendMobBox(out, mob, yaw,
+                -0.25f, 0.88f, -0.13f, 0.25f, 1.48f, 0.13f,
+                slot, 16, 16, 8, 12, 4);
+        appendRotatedBox(out, mob.x, mob.y, mob.z, yaw,
+                -0.25f-armWidth, 0.88f, -0.10f, -0.25f+armWidth, 1.48f, 0.10f,
+                -0.25f, 1.42f, 0.0f, -gait * 0.8f,
+                mobBoxUvs(slot, 40, 16, 4, 12, 4));
+        appendRotatedBox(out, mob.x, mob.y, mob.z, yaw,
+                0.25f-armWidth, 0.88f, -0.10f, 0.25f+armWidth, 1.48f, 0.10f,
+                0.25f, 1.42f, 0.0f, gait * 0.8f,
+                mobBoxUvs(slot, 40, 16, 4, 12, 4));
+        appendMobLeg(out, mob, yaw, -0.13f, 0.0f, skeleton ? 0.10f : 0.20f,
+                0.88f, 0.18f, gait, slot, 0, 16, 4, 12, 4);
+        appendMobLeg(out, mob, yaw, 0.13f, 0.0f, skeleton ? 0.10f : 0.20f,
+                0.88f, 0.18f, -gait, slot, 0, 16, 4, 12, 4);
+    }
+
+    private void appendCreeperModel(FloatBuilder out, MobEntity mob) {
+        float yaw = (float) Math.toRadians(mob.yaw);
+        float gait = (float) Math.sin(mob.walkPhase) * 0.28f * mob.walkBlend;
+        appendMobBox(out, mob, yaw,
+                -0.25f, 0.42f, -0.13f, 0.25f, 0.96f, 0.13f,
+                5, 16, 16, 8, 12, 4);
+        appendMobBox(out, mob, yaw,
+                -0.25f, 0.96f, -0.25f, 0.25f, 1.46f, 0.25f,
+                5, 0, 0, 8, 8, 8);
+        for (int i = 0; i < 4; i++) {
+            float x = i % 2 == 0 ? -0.125f : 0.125f;
+            float z = i < 2 ? -0.125f : 0.125f;
+            appendMobLeg(out, mob, yaw, x, z, 0.25f, 0.42f, 0.25f,
+                    (i == 0 || i == 3) ? gait : -gait,
+                    5, 0, 16, 4, 6, 4);
+        }
+    }
+
+    private void appendSpiderModel(FloatBuilder out, MobEntity mob) {
+        float yaw = (float) Math.toRadians(mob.yaw);
+        appendMobBox(out, mob, yaw,
+                -0.24f, 0.28f, 0.22f, 0.24f, 0.66f, 0.68f,
+                8, 32, 0, 8, 8, 6);
+        appendMobBox(out, mob, yaw,
+                -0.31f, 0.28f, -0.48f, 0.31f, 0.63f, 0.18f,
+                8, 0, 0, 10, 8, 12);
+        for (int side = -1; side <= 1; side += 2) {
+            for (int leg = 0; leg < 4; leg++) {
+                float z = -0.35f + leg * 0.22f;
+                float localX = side * 0.27f;
+                float worldX = localX * (float) Math.cos(yaw) - z * (float) Math.sin(yaw);
+                float worldZ = localX * (float) Math.sin(yaw) + z * (float) Math.cos(yaw);
+                float legYaw = yaw + side * (0.55f + leg * 0.08f);
+                float walk = (float) Math.sin(mob.walkPhase + leg * 0.7f) * 0.08f;
+                appendBox(out, mob.x + worldX, mob.y + 0.39f,
+                        mob.z + worldZ, legYaw,
+                        -0.045f, -0.045f, -0.32f + walk,
+                        0.045f, 0.045f, 0.32f + walk,
+                        mobSimpleUvs(8, 16, 16, 8, 4));
+            }
+        }
+    }
+
+    private void appendMobModel(FloatBuilder out, MobEntity mob) {
+        switch (mob.kind) {
+            case SHEEP:
+                appendSheepModel(out, mob, false);
+                break;
+            case PIG:
+            case COW:
+            case CHICKEN:
+                appendPassiveMobModel(out, mob);
+                break;
+            case CREEPER:
+                appendCreeperModel(out, mob);
+                break;
+            case ZOMBIE:
+            case SKELETON:
+            case PIG_ZOMBIE:
+                appendHumanoidMobModel(out, mob);
+                break;
+            case SPIDER:
+                appendSpiderModel(out, mob);
+                break;
+            case SLIME: {
+                float squash = (float) Math.max(0.0, Math.sin(mob.ageTicks * 0.13f)) * 0.08f;
+                appendBox(out, mob.x, mob.y + squash, mob.z,
+                        (float) Math.toRadians(mob.yaw),
+                        -0.31f, 0.0f, -0.31f, 0.31f, 0.62f-squash, 0.31f,
+                        mobSimpleUvs(10, 0, 0, 16, 16));
+                break;
+            }
+            case GHAST: {
+                float bob = (float) Math.sin(mob.ageTicks * 0.035f) * 0.08f;
+                appendBox(out, mob.x, mob.y + 2.0f + bob, mob.z,
+                        0.0f, -1.25f, -1.25f, -1.25f, 1.25f, 1.25f, 1.25f,
+                        mobSimpleUvs(11, 0, 0, 16, 16));
+                for (int t = 0; t < 9; t++) {
+                    float x = ((t % 3) - 1) * 0.55f;
+                    float z = ((t / 3) - 1) * 0.55f;
+                    float sway = (float) Math.sin(mob.ageTicks * 0.08f + t) * 0.05f;
+                    appendBox(out, mob.x, mob.y + 1.0f + bob, mob.z,
+                            0.0f, x - 0.07f + sway, -1.0f, z - 0.07f,
+                            x + 0.07f + sway, -0.65f, z + 0.07f,
+                            mobSimpleUvs(11, 0, 0, 8, 8));
+                }
+                break;
+            }
+        }
+    }
+
+    private void renderMobs(float[] mvp, float cameraX, float cameraY, float cameraZ) {
+        if (mobEntities.isEmpty()) {
             return;
         }
         FloatBuilder body = new FloatBuilder();
         FloatBuilder fur = new FloatBuilder();
-        float maxDistanceSquared = FOG_END * FOG_END;
-        int visibleSheep = 0;
-        for (SheepEntity sheep : sheepEntities) {
-            float dx = sheep.x - cameraX;
-            float dy = sheep.y + 0.7f - cameraY;
-            float dz = sheep.z - cameraZ;
+        float maxDistanceSquared = fogEndDistance * fogEndDistance;
+        int visible = 0;
+        for (MobEntity mob : mobEntities) {
+            float dx = mob.x - cameraX;
+            float dy = mob.y + 0.8f - cameraY;
+            float dz = mob.z - cameraZ;
             if (dx * dx + dy * dy + dz * dz > maxDistanceSquared) {
                 continue;
             }
-            visibleSheep++;
-            appendSheepBody(body, sheep, false);
-            appendSheepBody(fur, sheep, true);
+            visible++;
+            appendMobModel(body, mob);
+            if (mob.kind == MobKind.SHEEP) {
+                appendSheepModel(fur, mob, true);
+            }
         }
-        if (visibleSheep == 0) {
+        if (visible == 0) {
             return;
         }
         float[] bodyVertices = body.toArray();
-        uploadVertices(sheepModelBuffer, bodyVertices, GLES20.GL_DYNAMIC_DRAW);
-        drawBuffer(sheepModelBuffer, bodyVertices.length / FLOATS_PER_VERTEX,
-                sheepTextureId, mvp, cameraX, cameraY, cameraZ, FOG_START, FOG_END);
-        float[] furVertices = fur.toArray();
-        uploadVertices(sheepFurBuffer, furVertices, GLES20.GL_DYNAMIC_DRAW);
-        drawBuffer(sheepFurBuffer, furVertices.length / FLOATS_PER_VERTEX,
-                sheepFurTextureId, mvp, cameraX, cameraY, cameraZ, FOG_START, FOG_END);
+        uploadVertices(mobModelBuffer, bodyVertices, GLES20.GL_DYNAMIC_DRAW);
+        drawBuffer(mobModelBuffer, bodyVertices.length / FLOATS_PER_VERTEX,
+                mobAtlasTextureId, mvp, cameraX, cameraY, cameraZ,
+                fogStartDistance, fogEndDistance);
+        if (fur.size() > 0) {
+            float[] furVertices = fur.toArray();
+            uploadVertices(mobFurBuffer, furVertices, GLES20.GL_DYNAMIC_DRAW);
+            drawBuffer(mobFurBuffer, furVertices.length / FLOATS_PER_VERTEX,
+                    mobAtlasTextureId, mvp, cameraX, cameraY, cameraZ,
+                    fogStartDistance, fogEndDistance);
+        }
     }
 
     private void updateDroppedItems() {
@@ -681,7 +940,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         droppedItemVertexCount = vertices.length / FLOATS_PER_VERTEX;
         uploadVertices(droppedItemBuffer, vertices, GLES20.GL_DYNAMIC_DRAW);
         drawBuffer(droppedItemBuffer, droppedItemVertexCount, textureId,
-                mvp, cameraX, cameraY, cameraZ, FOG_START, FOG_END);
+                mvp, cameraX, cameraY, cameraZ, fogStartDistance, fogEndDistance);
     }
 
     private void queueChunkMesh(long key) {
@@ -698,8 +957,8 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
     }
 
     void onDrag(float deltaX, float deltaY) {
-        yaw = normalizeYaw(yaw + deltaX * 0.24f);
-        pitch = clamp(pitch - deltaY * 0.20f, -85.0f, 85.0f);
+        yaw = normalizeYaw(yaw + deltaX * 0.24f * inputSensitivity);
+        pitch = clamp(pitch - deltaY * 0.20f * inputSensitivity, -85.0f, 85.0f);
     }
 
     void onZoom(float scaleFactor) {
@@ -720,6 +979,10 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         moveForward = clamp(forward, -1.0f, 1.0f);
         moveStrafe = clamp(strafe, -1.0f, 1.0f);
         jumpHeld = jump;
+    }
+
+    void setInputSensitivity(float sensitivity) {
+        inputSensitivity = clamp(sensitivity, 0.25f, 2.0f);
     }
 
     private static float normalizeYaw(float value) {
@@ -762,14 +1025,13 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
 
         textureId = loadAtlasTexture();
         skinTextureId = loadTextureAsset("char.png", 64, 32);
-        sheepTextureId = loadTextureAsset("sheep.png", 64, 32);
-        sheepFurTextureId = loadTextureAsset("sheep_fur.png", 64, 32);
+        mobAtlasTextureId = loadTextureAsset("alpha_mobs.png", 1024, 32);
         playerModelBuffer = createArrayBuffer();
         heldBlockBuffer = createArrayBuffer();
         playerItemBuffer = createArrayBuffer();
         droppedItemBuffer = createArrayBuffer();
-        sheepModelBuffer = createArrayBuffer();
-        sheepFurBuffer = createArrayBuffer();
+        mobModelBuffer = createArrayBuffer();
+        mobFurBuffer = createArrayBuffer();
         float[] blockVertices = buildClipBlock(selectedBlockTile);
         heldBlockVertexCount = blockVertices.length / FLOATS_PER_VERTEX;
         uploadVertices(heldBlockBuffer, blockVertices, GLES20.GL_STATIC_DRAW);
@@ -782,7 +1044,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         completedMesh = null;
 
         if (!worldReady) {
-            worldReady = NativeWorld.nativeCreateWorld(savePath, WORLD_SEED, CHUNK_RADIUS);
+            worldReady = NativeWorld.nativeCreateWorld(savePath, WORLD_SEED, chunkRadius);
         }
         if (!worldReady) {
             throw new IllegalStateException("Rust world initialization failed");
@@ -806,7 +1068,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         GLES20.glViewport(0, 0, safeWidth, safeHeight);
         float aspect = (float) safeWidth / (float) safeHeight;
         projection = perspective(aspect,
-                (float) Math.toRadians(fieldOfView), 0.05f, 64.0f);
+                (float) Math.toRadians(fieldOfView), 0.05f, Math.max(64.0f, fogEndDistance + 12.0f));
         viewModelProjection = perspective(aspect,
                 (float) Math.toRadians(68.0f), 0.05f, 8.0f);
     }
@@ -826,7 +1088,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
                     moveForward, moveStrafe, jumpHeld, yaw, pitch));
             updateDroppedItems();
             worldTimeTicks = (worldTimeTicks + 1L) % DAY_LENGTH_TICKS;
-            updateSheep();
+            updateMobs();
             tickAccumulator -= 0.05;
         }
         updateWalkAnimation((float) elapsed);
@@ -867,8 +1129,8 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         GLES20.glUniform1i(samplerLocation, 0);
         GLES20.glUniform3f(fogColorLocation, fogRed, fogGreen, fogBlue);
         GLES20.glUniform3f(cameraPositionLocation, cameraX, cameraY, cameraZ);
-        GLES20.glUniform1f(fogStartLocation, FOG_START);
-        GLES20.glUniform1f(fogEndLocation, FOG_END);
+        GLES20.glUniform1f(fogStartLocation, fogStartDistance);
+        GLES20.glUniform1f(fogEndLocation, fogEndDistance);
         GLES20.glUniform1f(worldBrightnessLocation, worldBrightness);
 
         for (ChunkGpuMesh chunk : gpuChunkMeshes.values()) {
@@ -893,7 +1155,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
 
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
         renderDroppedItems(mvp, cameraX, cameraY, cameraZ);
-        renderSheep(mvp, cameraX, cameraY, cameraZ);
+        renderMobs(mvp, cameraX, cameraY, cameraZ);
 
         if (cameraDistance > 0.9f) {
             renderThirdPersonPlayer(mvp, cameraX, cameraY, cameraZ);
@@ -944,9 +1206,9 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
             targetCenterX = currentChunkX + 1;
         } else if (playerChunkX <= currentChunkX - 1 && localX <= 8) {
             targetCenterX = currentChunkX - 1;
-        } else if (playerChunkX > currentChunkX + CHUNK_RADIUS) {
+        } else if (playerChunkX > currentChunkX + chunkRadius) {
             targetCenterX = playerChunkX;
-        } else if (playerChunkX < currentChunkX - CHUNK_RADIUS) {
+        } else if (playerChunkX < currentChunkX - chunkRadius) {
             targetCenterX = playerChunkX;
         }
 
@@ -954,9 +1216,9 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
             targetCenterZ = currentChunkZ + 1;
         } else if (playerChunkZ <= currentChunkZ - 1 && localZ <= 8) {
             targetCenterZ = currentChunkZ - 1;
-        } else if (playerChunkZ > currentChunkZ + CHUNK_RADIUS) {
+        } else if (playerChunkZ > currentChunkZ + chunkRadius) {
             targetCenterZ = playerChunkZ;
-        } else if (playerChunkZ < currentChunkZ - CHUNK_RADIUS) {
+        } else if (playerChunkZ < currentChunkZ - chunkRadius) {
             targetCenterZ = playerChunkZ;
         }
 
@@ -1018,7 +1280,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         // New chunks change skylight around the window border. Rebuild old visible meshes in
         // the background while keeping their previous GPU buffers on screen until replacements
         // are ready. The loops prioritize chunks nearest the new center.
-        for (int radius = 0; radius <= CHUNK_RADIUS; radius++) {
+        for (int radius = 0; radius <= chunkRadius; radius++) {
             for (int dx = -radius; dx <= radius; dx++) {
                 for (int dz = -radius; dz <= radius; dz++) {
                     if (Math.max(Math.abs(dx), Math.abs(dz)) != radius) {
@@ -1117,14 +1379,14 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         playerModelVertexCount = modelVertices.length / FLOATS_PER_VERTEX;
         uploadVertices(playerModelBuffer, modelVertices, GLES20.GL_DYNAMIC_DRAW);
         drawBuffer(playerModelBuffer, playerModelVertexCount, skinTextureId,
-                mvp, cameraX, cameraY, cameraZ, FOG_START, FOG_END);
+                mvp, cameraX, cameraY, cameraZ, fogStartDistance, fogEndDistance);
 
         if (selectedBlockId > 0) {
             float[] itemVertices = buildPlayerHeldBlockVertices();
             playerItemVertexCount = itemVertices.length / FLOATS_PER_VERTEX;
             uploadVertices(playerItemBuffer, itemVertices, GLES20.GL_DYNAMIC_DRAW);
             drawBuffer(playerItemBuffer, playerItemVertexCount, textureId,
-                    mvp, cameraX, cameraY, cameraZ, FOG_START, FOG_END);
+                    mvp, cameraX, cameraY, cameraZ, fogStartDistance, fogEndDistance);
         }
     }
 
@@ -1512,7 +1774,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
 
         // Upload the player's current chunk first, then work outwards so the nearby
         // ground appears before distant terrain while the rest of the world streams in.
-        for (int radius = 0; radius <= CHUNK_RADIUS; radius++) {
+        for (int radius = 0; radius <= chunkRadius; radius++) {
             for (int dx = -radius; dx <= radius; dx++) {
                 for (int dz = -radius; dz <= radius; dz++) {
                     if (Math.max(Math.abs(dx), Math.abs(dz)) != radius) {
