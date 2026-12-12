@@ -161,7 +161,7 @@ final class BlockInventory {
         }
 
         FrameLayout.LayoutParams panelParams = new FrameLayout.LayoutParams(
-                dp(286), dp(316), Gravity.CENTER);
+                dp(300), dp(316), Gravity.CENTER);
         root.addView(inventoryPanel, panelParams);
 
         inventoryButton.setOnClickListener(view ->
