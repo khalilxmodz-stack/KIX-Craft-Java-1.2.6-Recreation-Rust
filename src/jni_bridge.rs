@@ -457,9 +457,14 @@ fn stream_world_to(center: ChunkPos) -> Result<(ChunkPos, Vec<i32>), String> {
 
         // If the player moved again or block edits happened while generation was running,
         // discard this stale preparation. The renderer will request the newest center.
+        let player_chunk = session.player.chunk_position();
+        let player_inside_new_window = player_chunk.x >= min_x
+            && player_chunk.x <= max_x
+            && player_chunk.z >= min_z
+            && player_chunk.z <= max_z;
         if session.center != base_center
             || session.world_revision != base_revision
-            || session.player.chunk_position() != center
+            || !player_inside_new_window
         {
             return Ok((session.center, session.packed_positions()));
         }
