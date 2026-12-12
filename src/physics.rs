@@ -499,8 +499,15 @@ mod tests {
             let mut world = floor_world();
             if in_water {
                 let mut chunk = world.remove_chunk(ChunkPos::new(0, 0)).unwrap();
-                for y in 1..4 {
-                    chunk.set_block(LocalBlockPos::new(4, y, 4).unwrap(), BlockId::WATER_STILL);
+                for x in 1..15 {
+                    for z in 1..15 {
+                        for y in 1..4 {
+                            chunk.set_block(
+                                LocalBlockPos::new(x, y, z).unwrap(),
+                                BlockId::WATER_STILL,
+                            );
+                        }
+                    }
                 }
                 world.insert_chunk(chunk);
             }
