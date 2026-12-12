@@ -41,4 +41,4 @@ GitHub Actions performs the Rust cross-build and APK packaging for both ARM ABIs
 
 The current Android build includes the Alpha-style 3D held arm/block view model, a 7×7 chunk streaming window, asynchronous chunk relighting, priority remeshing after block edits, and dropped block entities. Use the DROP action to toss one selected block. Thrown items are rendered as rotating textured cubes, become collectible after 40 game ticks, and return to an existing inventory stack or an available slot.
 
-The block atlas uses per-face UV orientation; the renderer does not globally flip the PNG because Android's direct GL texture upload already preserves the atlas row convention.
+The block atlas uses per-face UV orientation, with regression assertions for upright side textures and underside sampling; the renderer does not globally flip the PNG because Android's direct GL texture upload already preserves the atlas row convention.
