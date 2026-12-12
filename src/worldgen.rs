@@ -89,11 +89,11 @@ impl WorldGenerator {
         let context_radius = radius + 1;
         let mut world = World::new();
 
-        for chunk_x in center.x.saturating_sub(context_radius)
-            ..=center.x.saturating_add(context_radius)
+        for chunk_x in
+            center.x.saturating_sub(context_radius)..=center.x.saturating_add(context_radius)
         {
-            for chunk_z in center.z.saturating_sub(context_radius)
-                ..=center.z.saturating_add(context_radius)
+            for chunk_z in
+                center.z.saturating_sub(context_radius)..=center.z.saturating_add(context_radius)
             {
                 let position = ChunkPos::new(chunk_x, chunk_z);
                 let density = self.density_grid(position);
@@ -104,11 +104,11 @@ impl WorldGenerator {
             }
         }
 
-        for chunk_x in center.x.saturating_sub(context_radius)
-            ..=center.x.saturating_add(context_radius)
+        for chunk_x in
+            center.x.saturating_sub(context_radius)..=center.x.saturating_add(context_radius)
         {
-            for chunk_z in center.z.saturating_sub(context_radius)
-                ..=center.z.saturating_add(context_radius)
+            for chunk_z in
+                center.z.saturating_sub(context_radius)..=center.z.saturating_add(context_radius)
             {
                 self.populate_legacy_features(ChunkPos::new(chunk_x, chunk_z), &mut world);
             }
@@ -1574,7 +1574,9 @@ fn set_global(chunk: &mut Chunk, position: ChunkPos, x: i32, y: i32, z: i32, blo
 }
 
 fn block_at_world(world: &World, x: i32, y: i32, z: i32) -> BlockId {
-    world.get_block(BlockPos::new(x, y, z)).unwrap_or(BlockId::AIR)
+    world
+        .get_block(BlockPos::new(x, y, z))
+        .unwrap_or(BlockId::AIR)
 }
 
 fn set_global_world(world: &mut World, x: i32, y: i32, z: i32, block: BlockId) {
@@ -1709,7 +1711,9 @@ mod tests {
         world.insert_chunk(chunk);
         let mut random = crate::rng::JavaRandom::new(9876);
         super::carve_clay(&mut world, position, &mut random, 0, 64, 0, 32);
-        let chunk = world.get_chunk(position).expect("clay chunk remains loaded");
+        let chunk = world
+            .get_chunk(position)
+            .expect("clay chunk remains loaded");
         assert_eq!(chunk.get_block(protected), BlockId::STONE);
         let clay_count = chunk
             .to_raw_bytes()
