@@ -484,10 +484,8 @@ impl TextureAtlas {
             // prevents exact edge coordinates from selecting a neighbouring block tile.
             u_min: (pixel_x as f32 + 0.5) / self.texture.width as f32,
             v_min: (pixel_y as f32 + 0.5) / self.texture.height as f32,
-            u_max: (pixel_x as f32 + self.tile_width as f32 - 0.5)
-                / self.texture.width as f32,
-            v_max: (pixel_y as f32 + self.tile_height as f32 - 0.5)
-                / self.texture.height as f32,
+            u_max: (pixel_x as f32 + self.tile_width as f32 - 0.5) / self.texture.width as f32,
+            v_max: (pixel_y as f32 + self.tile_height as f32 - 0.5) / self.texture.height as f32,
         })
     }
 }
