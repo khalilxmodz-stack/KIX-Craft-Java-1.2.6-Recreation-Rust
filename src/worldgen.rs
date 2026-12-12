@@ -1303,7 +1303,7 @@ fn scatter_alpha_pumpkin(
         {
             let target = BlockPos::new(x, y, z);
             world.set_block(target, BlockId::PUMPKIN);
-            world.set_metadata(target, random.next_int(4));
+            world.set_metadata(target, random.next_int(4) as u8);
         }
     }
 }
@@ -1803,7 +1803,7 @@ mod tests {
     use super::WorldGenerator;
     use crate::block::BlockId;
     use crate::chunk::Chunk;
-    use crate::coordinates::{ChunkPos, LocalBlockPos};
+    use crate::coordinates::{BlockPos, ChunkPos, LocalBlockPos};
 
     #[test]
     fn alpha_oak_feature_places_a_trunk_and_canopy_on_grass() {
@@ -1817,21 +1817,24 @@ mod tests {
                 );
             }
         }
+        let mut world = World::new();
+        world.insert_chunk(chunk);
         let mut random = crate::rng::JavaRandom::new(42);
         assert!(super::grow_alpha_oak_tree(
-            &mut chunk,
+            &mut world,
             position,
             &mut random,
             8,
             64,
             8,
         ));
+        let grown = world.get_chunk(position).expect("oak chunk still loaded");
         assert_eq!(
-            chunk.get_block(LocalBlockPos::new(8, 64, 8).unwrap()),
+            grown.get_block(LocalBlockPos::new(8, 64, 8).unwrap()),
             BlockId::LOG
         );
         assert!((0..16).any(|x| (0..16).any(|z| {
-            chunk.get_block(LocalBlockPos::new(x, 68, z).unwrap()) == BlockId::LEAVES
+            grown.get_block(LocalBlockPos::new(x, 68, z).unwrap()) == BlockId::LEAVES
         })));
     }
 
