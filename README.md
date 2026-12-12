@@ -176,7 +176,7 @@ The Android renderer now contains first-pass Alpha-inspired models and lightweig
 
 - Passive overworld mobs: **Sheep, Pig, Cow and Chicken**.
 - Hostile overworld mobs: **Creeper, Zombie, Skeleton, Spider and Slime**.
-- Alpha mob textures are combined into `texture/mob/alpha_mobs.png` (1024×32) from the original 64×32 mob texture files. Models use cuboid geometry, classic per-face texture regions, and separate limb/leg gait animation.
+- Original Alpha mob textures are loaded individually from `texture/mob/*.png` (64×32 each), preserving the native pixel-art colors and UV layout. Models use cuboid geometry, per-face texture regions, and separate limb/leg gait animation.
 - Passive mobs wander and move away from a nearby player. Hostile mobs activate and pursue the player at night in this early simulation.
 - Ghast and PigZombie texture/model slots are reserved in the atlas for a future Nether dimension; they are not naturally spawned because the current world has no Nether dimension.
 
@@ -214,10 +214,10 @@ These are new gameplay foundations and still require in-device playtesting again
 ## Recent Android rendering and gameplay updates
 
 - First-person view now displays the selected 3D block without a visible arm; the block has a slow, subtle sway while moving.
-- The active world window is reduced to 5×5 chunks, with Alpha-style distance fog and a shorter far clip.
+- The active world window defaults to 5×5 chunks and can be increased in RMC settings, with fog and far clip scaled to the selected radius.
 - Chunk streaming begins one outer chunk earlier and mesh generation prioritizes nearby chunks in the player's viewing direction to reduce visible pop-in.
 - Chunk and dynamic-model uploads reuse direct buffers to reduce repeated native-memory allocation.
 - A persisted 24,000-tick day/night cycle changes sky/fog colour and world brightness from dawn through night.
-- Alpha-style mob textures are packed into `texture/mob/alpha_mobs.png`, a 1024×32 atlas assembled from the original 64×32 mob textures. Sheep body/head proportions and the four-leg gait have been rebuilt around Alpha-style cuboids and UV mapping.
+- Alpha-style mob textures are loaded from the original separate 64×32 PNG files. Sheep body/head proportions and the four-leg gait have been rebuilt around Alpha-style cuboids and UV mapping.
 
 See **Alpha mob foundation** below for the current entity coverage and limitations.
