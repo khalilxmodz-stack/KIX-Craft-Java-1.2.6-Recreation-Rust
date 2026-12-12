@@ -148,6 +148,12 @@ impl WorldSession {
             center.x.clamp(-100_000, 100_000),
             center.z.clamp(-100_000, 100_000),
         );
+        // Player physics calls stream_to at 20 Hz. Regenerate and relight the area only
+        // when the player actually crosses into another X/Z chunk.
+        if center == self.center {
+            return Ok(());
+        }
+
         let min_x = center.x.saturating_sub(self.radius);
         let max_x = center.x.saturating_add(self.radius);
         let min_z = center.z.saturating_sub(self.radius);
@@ -665,7 +671,9 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeBuildChunkMes
             return std::ptr::null_mut();
         }
     };
-    let packed = {
+    // Snapshot the CPU-side data under the world lock, then release it before
+    // building the potentially expensive mesh. Player ticks must not wait for a draw.
+    let (chunk_snapshot, lighting_snapshot) = {
         let guard = world_session()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -678,26 +686,28 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeBuildChunkMes
             throw_java_error(&mut env, "requested chunk is not loaded");
             return std::ptr::null_mut();
         };
-        let lighting = session.lighting.get(&position);
-        match build_chunk_mesh_with_lighting(
-            position,
-            chunk,
-            &assets.atlas,
-            &assets.texture_map,
-            lighting,
-        ) {
-            Ok(mesh) => {
-                let mut vertices = mesh.to_interleaved_f32();
-                for vertex in vertices.chunks_exact_mut(6) {
-                    vertex[0] += chunk_x as f32 * CHUNK_SIZE as f32;
-                    vertex[2] += chunk_z as f32 * CHUNK_SIZE as f32;
-                }
-                vertices
+        (chunk.clone(), session.lighting.clone())
+    };
+
+    let position = ChunkPos::new(chunk_x, chunk_z);
+    let packed = match build_chunk_mesh_with_lighting(
+        position,
+        &chunk_snapshot,
+        &assets.atlas,
+        &assets.texture_map,
+        Some(&lighting_snapshot),
+    ) {
+        Ok(mesh) => {
+            let mut vertices = mesh.to_interleaved_f32();
+            for vertex in vertices.chunks_exact_mut(6) {
+                vertex[0] += chunk_x as f32 * CHUNK_SIZE as f32;
+                vertex[2] += chunk_z as f32 * CHUNK_SIZE as f32;
             }
-            Err(error) => {
-                throw_java_error(&mut env, &error.to_string());
-                return std::ptr::null_mut();
-            }
+            vertices
+        }
+        Err(error) => {
+            throw_java_error(&mut env, &error.to_string());
+            return std::ptr::null_mut();
         }
     };
     make_float_array(&mut env, &packed)
@@ -915,6 +925,40 @@ mod player_tag_tests {
     use crate::storage::StoredChunk;
     use crate::worldgen::WorldGenerator;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn staying_in_the_same_chunk_does_not_regenerate_or_relight_the_world() {
+        use crate::chunk::Chunk;
+        use crate::coordinates::{BlockPos, ChunkPos};
+        use crate::lighting::{ChunkLighting, LightingMap};
+        use crate::storage::{LegacyWorldStore, WorldMetadata};
+        use crate::world::World;
+        use std::path::PathBuf;
+
+        let center = ChunkPos::new(2, -1);
+        let mut world = World::new();
+        world.insert_chunk(Chunk::new(center));
+
+        let mut lighting = LightingMap::new();
+        lighting.insert(center, ChunkLighting::default());
+
+        let mut session = super::WorldSession {
+            store: LegacyWorldStore::new(PathBuf::new()),
+            metadata: WorldMetadata::new(1234, BlockPos::new(32, 70, -16)),
+            generator: WorldGenerator::new(1234),
+            center,
+            radius: 1,
+            world,
+            lighting,
+            player: PlayerPhysics::new(32.5, 70.0, -15.5),
+        };
+
+        session.stream_to(center).expect("same-chunk streaming is a no-op");
+
+        assert_eq!(session.world.loaded_chunk_count(), 1);
+        assert_eq!(session.world.chunk_positions().collect::<Vec<_>>(), vec![center]);
+        assert_eq!(session.lighting.len(), 1);
+    }
 
     #[test]
     fn texture_cells_match_alpha_block_face_definitions() {
