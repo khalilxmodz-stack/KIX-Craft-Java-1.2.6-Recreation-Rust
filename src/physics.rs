@@ -18,9 +18,9 @@ const GROUND_DRAG: f64 = 0.546;
 const VERTICAL_DRAG: f64 = 0.98;
 const WATER_DRAG: f64 = 0.8;
 const LAVA_DRAG: f64 = 0.5;
-const WATER_ACCELERATION: f64 = 0.02;
+const WATER_ACCELERATION: f64 = 0.015;
 const LAVA_ACCELERATION: f64 = 0.01;
-const WATER_MAX_HORIZONTAL_SPEED: f64 = 0.12;
+const WATER_MAX_HORIZONTAL_SPEED: f64 = 0.08;
 const GROUND_FRICTION_FACTOR: f64 = 0.91;
 const GROUND_ACCELERATION_FACTOR: f64 = 0.16277136;
 
@@ -554,7 +554,7 @@ mod tests {
             chunk.set_block(LocalBlockPos::new(4, 1, 4).unwrap(), fluid);
             world.insert_chunk(chunk);
             let mut player = PlayerPhysics::new(4.5, 1.0, 4.5);
-            player.velocity_x = 0.5;
+            player.velocity_x = 0.1;
             player.tick(&world, 0.0, 0.0, false, 0.0, 0.0);
             player.velocity_x.abs()
         }
