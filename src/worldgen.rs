@@ -856,13 +856,16 @@ impl WorldGenerator {
 
         for _ in 0..50 {
             let x = origin_x + random.next_int(16) as i32 + 8;
-            let y = random.next_int(random.next_int(120) + 8) as i32;
+            let water_bound = random.next_int(120) + 8;
+            let y = random.next_int(water_bound) as i32;
             let z = origin_z + random.next_int(16) as i32 + 8;
             place_alpha_spring(chunk, position, x, y, z, BlockId::WATER_FLOWING);
         }
         for _ in 0..20 {
             let x = origin_x + random.next_int(16) as i32 + 8;
-            let y = random.next_int(random.next_int(random.next_int(112) + 8) + 8) as i32;
+            let lava_inner_bound = random.next_int(112) + 8;
+            let lava_outer_bound = random.next_int(lava_inner_bound) + 8;
+            let y = random.next_int(lava_outer_bound) as i32;
             let z = origin_z + random.next_int(16) as i32 + 8;
             place_alpha_spring(chunk, position, x, y, z, BlockId::LAVA_FLOWING);
         }
@@ -997,7 +1000,8 @@ fn scatter_alpha_reeds(
         {
             continue;
         }
-        let height = 2 + random.next_int(random.next_int(3) + 1) as i32;
+        let height_bound = random.next_int(3) + 1;
+        let height = 2 + random.next_int(height_bound) as i32;
         for offset in 0..height {
             let target_y = center_y + offset;
             if block_at(chunk, position, x, target_y, z).is_air()
@@ -1051,7 +1055,8 @@ fn scatter_alpha_snow(
         if !block_at(chunk, position, x, y, z).is_air() {
             continue;
         }
-        let height = 1 + random.next_int(random.next_int(3) + 1) as i32;
+        let height_bound = random.next_int(3) + 1;
+        let height = 1 + random.next_int(height_bound) as i32;
         for offset in 0..height {
             let target_y = y + offset;
             if block_at(chunk, position, x, target_y, z).is_air()
