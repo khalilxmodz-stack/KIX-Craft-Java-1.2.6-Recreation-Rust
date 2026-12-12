@@ -684,7 +684,6 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeBuildChunkMes
                 for vertex in vertices.chunks_exact_mut(6) {
                     vertex[0] += chunk_x as f32 * CHUNK_SIZE as f32;
                     vertex[2] += chunk_z as f32 * CHUNK_SIZE as f32;
-                    vertex[4] = 1.0 - vertex[4];
                 }
                 vertices
             }
