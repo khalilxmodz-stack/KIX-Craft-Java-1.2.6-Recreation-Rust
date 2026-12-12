@@ -1066,9 +1066,8 @@ fn grow_alpha_big_tree(
         }
 
         for _ in 0..max_leaf_nodes {
-            let radial_distance = scale_width
-                * f64::from(layer_size)
-                * (f64::from(random.next_float()) + 0.328);
+            let radial_distance =
+                scale_width * f64::from(layer_size) * (f64::from(random.next_float()) + 0.328);
             let angle = f64::from(random.next_float()) * 2.0 * 3.14159;
             let leaf_x = (radial_distance * angle.sin() + f64::from(base_x) + 0.5) as i32;
             let leaf_z = (radial_distance * angle.cos() + f64::from(base_z) + 0.5) as i32;
@@ -1079,10 +1078,8 @@ fn grow_alpha_big_tree(
                 continue;
             }
 
-            let horizontal_distance = (
-                f64::from((base_x - leaf_x).abs()).powi(2)
-                    + f64::from((base_z - leaf_z).abs()).powi(2)
-            )
+            let horizontal_distance = (f64::from((base_x - leaf_x).abs()).powi(2)
+                + f64::from((base_z - leaf_z).abs()).powi(2))
             .sqrt();
             let branch_drop = horizontal_distance * branch_slope;
             let branch_y = if f64::from(layer_y) - branch_drop > f64::from(trunk_top_y) {
@@ -1112,10 +1109,8 @@ fn grow_alpha_big_tree(
             let extent = (radius + 0.618) as i32;
             for dx in -extent..=extent {
                 for dz in -extent..=extent {
-                    let distance = (
-                        (f64::from(dx.abs()) + 0.5).powi(2)
-                            + (f64::from(dz.abs()) + 0.5).powi(2)
-                    )
+                    let distance = ((f64::from(dx.abs()) + 0.5).powi(2)
+                        + (f64::from(dz.abs()) + 0.5).powi(2))
                     .sqrt();
                     if distance > radius {
                         continue;
@@ -1141,11 +1136,7 @@ fn grow_alpha_big_tree(
     for node in &leaf_nodes {
         let [leaf_x, leaf_y, leaf_z, branch_y] = *node;
         if leaf_y - base_y >= (height_limit as f64 * 0.2) as i32 {
-            place_big_tree_line(
-                world,
-                [base_x, branch_y, base_z],
-                [leaf_x, leaf_y, leaf_z],
-            );
+            place_big_tree_line(world, [base_x, branch_y, base_z], [leaf_x, leaf_y, leaf_z]);
         }
     }
     true
@@ -1153,11 +1144,7 @@ fn grow_alpha_big_tree(
 
 /// Returns -1 when the line is clear; otherwise the distance to its first obstruction.
 fn check_big_tree_line(world: &World, from: [i32; 3], to: [i32; 3]) -> i32 {
-    let delta = [
-        to[0] - from[0],
-        to[1] - from[1],
-        to[2] - from[2],
-    ];
+    let delta = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
     let mut major_axis = 0;
     for axis in 1..3 {
         if delta[axis].abs() > delta[major_axis].abs() {
@@ -1192,17 +1179,17 @@ fn check_big_tree_line(world: &World, from: [i32; 3], to: [i32; 3]) -> i32 {
         }
         offset += step;
     }
-    if offset == end { -1 } else { offset.abs() }
+    if offset == end {
+        -1
+    } else {
+        offset.abs()
+    }
 }
 
 /// Places a log line including both endpoints, using the large-tree generator's
 /// dominant-axis interpolation and half-block rounding.
 fn place_big_tree_line(world: &mut World, from: [i32; 3], to: [i32; 3]) {
-    let delta = [
-        to[0] - from[0],
-        to[1] - from[1],
-        to[2] - from[2],
-    ];
+    let delta = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
     let mut major_axis = 0;
     for axis in 1..3 {
         if delta[axis].abs() > delta[major_axis].abs() {
@@ -1227,14 +1214,10 @@ fn place_big_tree_line(world: &mut World, from: [i32; 3], to: [i32; 3]) {
     while offset != end {
         let mut point = [0; 3];
         point[major_axis] = (f64::from(from[major_axis] + offset) + 0.5).floor() as i32;
-        point[other_axes[0]] = (f64::from(from[other_axes[0]])
-            + f64::from(offset) * ratio_a
-            + 0.5)
-            .floor() as i32;
-        point[other_axes[1]] = (f64::from(from[other_axes[1]])
-            + f64::from(offset) * ratio_b
-            + 0.5)
-            .floor() as i32;
+        point[other_axes[0]] =
+            (f64::from(from[other_axes[0]]) + f64::from(offset) * ratio_a + 0.5).floor() as i32;
+        point[other_axes[1]] =
+            (f64::from(from[other_axes[1]]) + f64::from(offset) * ratio_b + 0.5).floor() as i32;
         set_global_world(world, point[0], point[1], point[2], BlockId::LOG);
         offset += step;
     }
@@ -1874,10 +1857,7 @@ mod tests {
             64,
             8,
         ));
-        assert_eq!(
-            world.get_block(BlockPos::new(8, 64, 8)),
-            Some(BlockId::LOG)
-        );
+        assert_eq!(world.get_block(BlockPos::new(8, 64, 8)), Some(BlockId::LOG));
         assert!(
             world.get_block(BlockPos::new(8, 68, 8)) == Some(BlockId::LEAVES)
                 || world.get_block(BlockPos::new(8, 69, 8)) == Some(BlockId::LEAVES)
