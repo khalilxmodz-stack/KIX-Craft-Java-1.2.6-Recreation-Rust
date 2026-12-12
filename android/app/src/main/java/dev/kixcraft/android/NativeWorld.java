@@ -31,8 +31,8 @@ final class NativeWorld {
     /** Breaks the targeted block and returns packed (chunkX, chunkZ) pairs to remesh. */
     static native int[] nativeBreakBlock();
 
-    /** Places a stone block and returns packed (chunkX, chunkZ) pairs to remesh. */
-    static native int[] nativePlaceBlock();
+    /** Places the selected Alpha block ID and returns chunk coordinates to remesh. */
+    static native int[] nativePlaceBlock(int blockId);
 
     /** Flushes active chunks and the legacy level.dat metadata to disk. */
     static native boolean nativeSaveWorld();
