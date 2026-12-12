@@ -869,7 +869,12 @@ mod tests {
         assert_eq!(mesh.vertices[0].uv, [top_region.u_min, top_region.v_min]);
         assert_eq!(
             mesh.vertices[6].uv,
-            [bottom_region.u_min, bottom_region.v_min]
+            [bottom_region.u_min, bottom_region.v_max]
+        );
+        assert_eq!(
+            mesh.vertices[7].uv[1],
+            bottom_region.v_min,
+            "the underside's opposing edge must use the opposite atlas row"
         );
     }
 
