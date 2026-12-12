@@ -153,7 +153,7 @@ public final class MainActivity extends Activity {
         base.setStroke(dp(2), 0xAAE3F4FF);
         pad.setBackground(base);
 
-        int size = dp(154);
+        int size = dp(190);
         pad.setLayoutParams(new FrameLayout.LayoutParams(size, size));
 
         View knob = new View(this);
@@ -163,7 +163,7 @@ public final class MainActivity extends Activity {
         knobBackground.setStroke(dp(2), 0xFFE4F8FF);
         knob.setBackground(knobBackground);
         FrameLayout.LayoutParams knobParams = new FrameLayout.LayoutParams(
-                dp(58), dp(58), Gravity.CENTER);
+                dp(72), dp(72), Gravity.CENTER);
         pad.addView(knob, knobParams);
 
         final int[] activePointerId = {-1};
@@ -197,7 +197,7 @@ public final class MainActivity extends Activity {
             FrameLayout pad, View knob, MotionEvent event, int pointerIndex) {
         float centerX = pad.getWidth() * 0.5f;
         float centerY = pad.getHeight() * 0.5f;
-        float radius = Math.max(dp(1), (Math.min(pad.getWidth(), pad.getHeight()) - dp(58)) * 0.5f);
+        float radius = Math.max(dp(1), (Math.min(pad.getWidth(), pad.getHeight()) - dp(72)) * 0.5f);
         float dx = event.getX(pointerIndex) - centerX;
         float dy = event.getY(pointerIndex) - centerY;
         float length = (float) Math.sqrt(dx * dx + dy * dy);
