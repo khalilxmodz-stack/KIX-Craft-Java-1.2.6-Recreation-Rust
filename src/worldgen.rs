@@ -1018,6 +1018,7 @@ fn grow_alpha_oak_tree(
 
 /// Generates an Alpha-style large tree using the private JavaRandom stream
 /// created from the population stream's nextLong draw.
+#[allow(clippy::approx_constant)]
 fn grow_alpha_big_tree(
     world: &mut World,
     population_random: &mut JavaRandom,
@@ -1819,12 +1820,6 @@ fn world_to_local(position: ChunkPos, x: i32, y: i32, z: i32) -> Option<LocalBlo
         return None;
     }
     LocalBlockPos::new(x.rem_euclid(16) as u8, y as u8, z.rem_euclid(16) as u8)
-}
-
-fn set_global(chunk: &mut Chunk, position: ChunkPos, x: i32, y: i32, z: i32, block: BlockId) {
-    if let Some(local) = world_to_local(position, x, y, z) {
-        chunk.set_block(local, block);
-    }
 }
 
 fn block_at_world(world: &World, x: i32, y: i32, z: i32) -> BlockId {
