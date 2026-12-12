@@ -1535,7 +1535,6 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeGetDropCollis
 }
 
 #[no_mangle]
-#[no_mangle]
 pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeGetPlayerHealth(
     _env: JNIEnv<'_>,
     _class: JClass<'_>,
@@ -1657,12 +1656,13 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeSetChestSlot(
     match session.store.save_metadata(&session.metadata) {
         Ok(()) => JNI_TRUE,
         Err(error) => {
-            throw_java_error(&mut env, &error);
+            throw_java_error(&mut env, &error.to_string());
             JNI_FALSE
         }
     }
 }
 
+#[no_mangle]
 pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeSaveWorld(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
@@ -1685,6 +1685,7 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeSaveWorld(
 #[cfg(test)]
 mod player_tag_tests {
     use super::player_tags;
+    use std::collections::BTreeSet;
     use crate::block::BlockId;
     use crate::coordinates::{ChunkPos, LocalBlockPos};
     use crate::nbt::Tag;
