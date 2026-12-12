@@ -14,6 +14,7 @@ import android.widget.GridLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.content.SharedPreferences;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -49,6 +50,7 @@ final class BlockInventory {
     private final FrameLayout[] hotbarCells = new FrameLayout[HOTBAR_COUNT];
     private final FrameLayout[] inventoryCells = new FrameLayout[SLOT_COUNT];
     private final Map<Integer, Bitmap> iconCache = new HashMap<>();
+    private final SharedPreferences preferences;
     private final Bitmap atlas;
     private final FrameLayout inventoryPanel;
     private final TextView inventoryTitle;
@@ -57,8 +59,10 @@ final class BlockInventory {
     BlockInventory(Activity activity, FrameLayout root, SelectionListener listener) {
         this.activity = activity;
         this.listener = listener;
+        this.preferences = activity.getSharedPreferences("kix_craft_inventory", 0);
         this.atlas = loadAtlas();
         seedItems();
+        loadSavedInventory();
 
         LinearLayout bottomBar = new LinearLayout(activity);
         bottomBar.setOrientation(LinearLayout.HORIZONTAL);
@@ -181,6 +185,7 @@ final class BlockInventory {
             slots[selectedHotbarSlot] = null;
             selectFirstAvailableHotbarSlot();
         }
+        persistInventory();
         refreshAll();
         notifySelection();
     }
@@ -277,6 +282,7 @@ final class BlockInventory {
             return;
         }
         selectedHotbarSlot = index;
+        persistInventory();
         refreshAll();
         notifySelection();
     }
@@ -288,10 +294,50 @@ final class BlockInventory {
             Item swap = slots[selectedHotbarSlot];
             slots[selectedHotbarSlot] = slots[index];
             slots[index] = swap;
+            persistInventory();
             refreshAll();
             notifySelection();
         }
         setOpen(false);
+    }
+
+    private void loadSavedInventory() {
+        Item[] templates = slots.clone();
+        for (int i = 0; i < SLOT_COUNT; i++) {
+            int defaultId = templates[i] == null ? -1 : templates[i].blockId;
+            int defaultCount = templates[i] == null ? 0 : templates[i].count;
+            int blockId = preferences.getInt("slot_" + i + "_id", defaultId);
+            int count = preferences.getInt("slot_" + i + "_count", defaultCount);
+            if (blockId < 0 || count <= 0) {
+                slots[i] = null;
+                continue;
+            }
+            Item template = null;
+            for (Item candidate : templates) {
+                if (candidate != null && candidate.blockId == blockId) {
+                    template = candidate;
+                    break;
+                }
+            }
+            slots[i] = template == null
+                    ? null : new Item(template.blockId, template.tile, template.name, count);
+        }
+        selectedHotbarSlot = Math.max(0,
+                Math.min(HOTBAR_COUNT - 1, preferences.getInt("selected_hotbar", 0)));
+        if (slots[selectedHotbarSlot] == null) {
+            selectFirstAvailableHotbarSlot();
+        }
+    }
+
+    private void persistInventory() {
+        SharedPreferences.Editor editor = preferences.edit();
+        editor.putInt("selected_hotbar", selectedHotbarSlot);
+        for (int i = 0; i < SLOT_COUNT; i++) {
+            Item item = slots[i];
+            editor.putInt("slot_" + i + "_id", item == null ? -1 : item.blockId);
+            editor.putInt("slot_" + i + "_count", item == null ? 0 : item.count);
+        }
+        editor.apply();
     }
 
     private void selectFirstAvailableHotbarSlot() {
