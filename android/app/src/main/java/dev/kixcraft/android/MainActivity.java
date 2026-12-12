@@ -4,6 +4,8 @@ import android.app.Activity;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.opengl.GLSurfaceView;
+import android.media.AudioManager;
+import android.media.ToneGenerator;
 import android.os.Bundle;
 import android.view.GestureDetector;
 import android.view.Gravity;
@@ -14,6 +16,7 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.SeekBar;
 
 import java.io.File;
 
@@ -26,6 +29,12 @@ public final class MainActivity extends Activity {
     private GestureDetector gestureDetector;
     private TextView fpsView;
     private BlockInventory inventory;
+    private ToneGenerator uiTone;
+    private int volumePercent = 70;
+    private int renderDistanceRadius = 2;
+    private float lookSensitivity = 1.0f;
+    private boolean gameActive;
+    private boolean settingsOpen;
 
     private float joystickForward;
     private float joystickStrafe;
@@ -34,7 +43,6 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-
         getWindow().getDecorView().setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                         | View.SYSTEM_UI_FLAG_FULLSCREEN
@@ -43,12 +51,24 @@ public final class MainActivity extends Activity {
                         | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                         | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
 
+        android.content.SharedPreferences options =
+                getSharedPreferences("rmc_options", MODE_PRIVATE);
+        volumePercent = options.getInt("volume", 70);
+        renderDistanceRadius = options.getInt("render_distance", 2);
+        lookSensitivity = options.getInt("look_sensitivity", 100) / 100.0f;
+        uiTone = new ToneGenerator(AudioManager.STREAM_MUSIC, volumePercent);
+        showMainMenu();
+    }
+
+    private void startGame() {
+        settingsOpen = false;
+        gameActive = true;
         FrameLayout root = new FrameLayout(this);
         glSurfaceView = new GLSurfaceView(this);
         glSurfaceView.setEGLContextClientVersion(2);
         glSurfaceView.setPreserveEGLContextOnPause(true);
         String savePath = new File(getFilesDir(), "worlds/AlphaWorld").getAbsolutePath();
-        renderer = new KixGlRenderer(this, savePath);
+        renderer = new KixGlRenderer(this, savePath, renderDistanceRadius, lookSensitivity);
         glSurfaceView.setRenderer(renderer);
         glSurfaceView.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
 
@@ -80,7 +100,7 @@ public final class MainActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT));
 
         TextView overlay = new TextView(this);
-        overlay.setText("KIX CRAFT  |  ALPHA WORLD\nLeft: move  •  Right: jump / break / place  •  Drag: look  •  Pinch: zoom");
+        overlay.setText("RMC  |  ALPHA WORLD\nLeft: move  •  Right: jump / break / place  •  Drag: look  •  Pinch: zoom");
         overlay.setTextColor(Color.WHITE);
         overlay.setTextSize(12.0f);
         overlay.setPadding(14, 10, 14, 10);
@@ -152,6 +172,216 @@ public final class MainActivity extends Activity {
         root.addView(rightControls, rightParams);
 
         setContentView(root);
+
+    }
+
+    private void showMainMenu() {
+        settingsOpen = false;
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setGravity(Gravity.CENTER);
+        page.setPadding(dp(28), dp(28), dp(28), dp(28));
+        page.setBackgroundColor(0xFF172638);
+
+        TextView title = new TextView(this);
+        title.setText("RMC");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(52.0f);
+        title.setGravity(Gravity.CENTER);
+        title.setLetterSpacing(0.10f);
+        page.addView(title, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(82)));
+
+        TextView subtitle = new TextView(this);
+        subtitle.setText("ALPHA WORLD  •  JAVA 1.2.6");
+        subtitle.setTextColor(0xFFB7D5E8);
+        subtitle.setTextSize(14.0f);
+        subtitle.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams subtitleParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(42));
+        subtitleParams.bottomMargin = dp(34);
+        page.addView(subtitle, subtitleParams);
+
+        page.addView(createMenuButton("SINGLEPLAYER  •  ENTER WORLD", () -> {
+            playUiSound();
+            startGame();
+        }));
+        page.addView(createMenuButton("SETTINGS", () -> {
+            playUiSound();
+            showSettings();
+        }));
+        page.addView(createMenuButton("QUIT", () -> {
+            playUiSound();
+            finish();
+        }));
+        setContentView(page);
+    }
+
+    private void showSettings() {
+        settingsOpen = true;
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setGravity(Gravity.CENTER_HORIZONTAL);
+        page.setPadding(dp(24), dp(18), dp(24), dp(18));
+        page.setBackgroundColor(0xFF172638);
+
+        TextView title = new TextView(this);
+        title.setText("RMC SETTINGS");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(28.0f);
+        title.setGravity(Gravity.CENTER);
+        page.addView(title, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(58)));
+
+        TextView volumeLabel = createOptionLabel("Volume: " + volumePercent + "%");
+        page.addView(volumeLabel);
+        SeekBar volumeBar = new SeekBar(this);
+        volumeBar.setMax(100);
+        volumeBar.setProgress(volumePercent);
+        page.addView(volumeBar, optionBarParams());
+        volumeBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
+                volumePercent = value;
+                volumeLabel.setText("Volume: " + value + "%");
+                if (uiTone != null) uiTone.setVolume(value);
+                if (fromUser) playUiSound();
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { saveOptions(); }
+        });
+
+        int sensitivityPercent = Math.round(lookSensitivity * 100.0f);
+        TextView sensitivityLabel = createOptionLabel(
+                "Look sensitivity: " + sensitivityPercent + "%");
+        page.addView(sensitivityLabel);
+        SeekBar sensitivityBar = new SeekBar(this);
+        sensitivityBar.setMax(175);
+        sensitivityBar.setProgress(Math.max(0, Math.min(175, sensitivityPercent - 25)));
+        page.addView(sensitivityBar, optionBarParams());
+        sensitivityBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
+                sensitivityPercent = value + 25;
+                lookSensitivity = sensitivityPercent / 100.0f;
+                sensitivityLabel.setText("Look sensitivity: " + sensitivityPercent + "%");
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { saveOptions(); }
+        });
+
+        TextView distanceLabel = createOptionLabel(renderDistanceText(renderDistanceRadius));
+        page.addView(distanceLabel);
+        SeekBar distanceBar = new SeekBar(this);
+        distanceBar.setMax(2);
+        distanceBar.setProgress(renderDistanceRadius - 2);
+        page.addView(distanceBar, optionBarParams());
+        distanceBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
+                renderDistanceRadius = value + 2;
+                distanceLabel.setText(renderDistanceText(renderDistanceRadius));
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { saveOptions(); }
+        });
+
+        TextView hint = createOptionLabel(
+                "Render distance changes apply when you enter the world.");
+        hint.setTextSize(12.0f);
+        hint.setTextColor(0xFF9CB7C9);
+        page.addView(hint);
+
+        Button back = createMenuButton("BACK", () -> {
+            saveOptions();
+            playUiSound();
+            showMainMenu();
+        });
+        LinearLayout.LayoutParams backParams = new LinearLayout.LayoutParams(
+                dp(260), dp(56));
+        backParams.topMargin = dp(18);
+        page.addView(back, backParams);
+        setContentView(page);
+    }
+
+    private TextView createOptionLabel(String value) {
+        TextView label = new TextView(this);
+        label.setText(value);
+        label.setTextColor(Color.WHITE);
+        label.setTextSize(16.0f);
+        label.setGravity(Gravity.CENTER_VERTICAL);
+        label.setPadding(dp(4), dp(8), dp(4), dp(4));
+        return label;
+    }
+
+    private LinearLayout.LayoutParams optionBarParams() {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48));
+        params.bottomMargin = dp(8);
+        return params;
+    }
+
+    private String renderDistanceText(int radius) {
+        int chunks = radius * 2 + 1;
+        return "Render distance: " + chunks + " x " + chunks + " chunks";
+    }
+
+    private Button createMenuButton(String label, Runnable action) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setAllCaps(false);
+        button.setTextColor(Color.WHITE);
+        button.setTextSize(15.0f);
+        button.setBackground(roundedBackground(0xFF28617D, 0xFF91C5DD));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                dp(280), dp(60));
+        params.topMargin = dp(8);
+        params.bottomMargin = dp(8);
+        button.setOnClickListener(view -> action.run());
+        button.setLayoutParams(params);
+        return button;
+    }
+
+    private void saveOptions() {
+        getSharedPreferences("rmc_options", MODE_PRIVATE).edit()
+                .putInt("volume", volumePercent)
+                .putInt("look_sensitivity", Math.round(lookSensitivity * 100.0f))
+                .putInt("render_distance", renderDistanceRadius)
+                .apply();
+    }
+
+    private void playUiSound() {
+        if (uiTone != null && volumePercent > 0) {
+            uiTone.startTone(ToneGenerator.TONE_PROP_BEEP, 55);
+        }
+    }
+
+    private void closeGameToMenu() {
+        if (!gameActive) return;
+        if (glSurfaceView != null) {
+            joystickForward = 0.0f;
+            joystickStrafe = 0.0f;
+            jumpHeld = false;
+            publishMovement();
+            NativeWorld.nativeSaveWorld();
+            glSurfaceView.onPause();
+        }
+        if (renderer != null) renderer.shutdown();
+        glSurfaceView = null;
+        renderer = null;
+        fpsView = null;
+        inventory = null;
+        gameActive = false;
+        saveOptions();
+        showMainMenu();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (gameActive) {
+            closeGameToMenu();
+        } else if (settingsOpen) {
+            showMainMenu();
+        } else {
+            super.onBackPressed();
+        }
     }
 
     private void placeSelectedBlock() {
@@ -408,6 +638,10 @@ public final class MainActivity extends Activity {
     protected void onDestroy() {
         if (renderer != null) {
             renderer.shutdown();
+        }
+        if (uiTone != null) {
+            uiTone.release();
+            uiTone = null;
         }
         super.onDestroy();
     }
