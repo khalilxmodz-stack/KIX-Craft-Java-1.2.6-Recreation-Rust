@@ -13,6 +13,7 @@ import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
+import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -23,7 +24,7 @@ import javax.microedition.khronos.opengles.GL10;
 
 final class KixGlRenderer implements GLSurfaceView.Renderer {
     private static final int CHUNK_SIZE = 16;
-    private static final int CHUNK_RADIUS = 2;
+    private static final int CHUNK_RADIUS = 1;
     private static final int FLOATS_PER_VERTEX = 6;
     private static final int STRIDE_BYTES = FLOATS_PER_VERTEX * 4;
     private static final long WORLD_SEED = 0x4B49584352414654L;
@@ -54,6 +55,9 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
     private final Context context;
     private final String savePath;
     private final Map<Long, ChunkGpuMesh> gpuChunkMeshes = new HashMap<>();
+    private final ArrayDeque<Long> pendingChunkMeshes = new ArrayDeque<>();
+    private final Set<Long> pendingChunkKeys = new HashSet<>();
+    private final Set<Long> activeChunkKeys = new HashSet<>();
     private volatile TextView fpsView;
     private long fpsWindowStartNanos;
     private int fpsFrameCount;
@@ -108,6 +112,9 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
             GLES20.glDeleteBuffers(1, buffer, 0);
         }
         gpuChunkMeshes.clear();
+        pendingChunkMeshes.clear();
+        pendingChunkKeys.clear();
+        activeChunkKeys.clear();
         int[] positions = NativeWorld.nativeGetChunkPositions();
         if (positions != null) refreshChunkMeshes(positions);
     }
@@ -171,6 +178,9 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
 
         textureId = loadAtlasTexture();
         gpuChunkMeshes.clear();
+        pendingChunkMeshes.clear();
+        pendingChunkKeys.clear();
+        activeChunkKeys.clear();
 
         if (!worldReady) {
             worldReady = NativeWorld.nativeCreateWorld(savePath, WORLD_SEED, CHUNK_RADIUS);
@@ -226,6 +236,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         }
 
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
+        buildNextChunkMesh();
 
         float yawRadians = (float) Math.toRadians(yaw);
         float pitchRadians = (float) Math.toRadians(pitch);
@@ -290,49 +301,63 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
             throw new IllegalStateException("Rust returned an invalid chunk coordinate array");
         }
 
-        Set<Long> expected = new HashSet<>();
+        activeChunkKeys.clear();
         for (int index = 0; index < positions.length; index += 2) {
-            expected.add(chunkKey(positions[index], positions[index + 1]));
+            activeChunkKeys.add(chunkKey(positions[index], positions[index + 1]));
         }
 
         Set<Long> stale = new HashSet<>(gpuChunkMeshes.keySet());
-        stale.removeAll(expected);
+        stale.removeAll(activeChunkKeys);
         for (Long key : stale) {
             ChunkGpuMesh old = gpuChunkMeshes.remove(key);
             int[] buffer = {old.vertexBuffer};
             GLES20.glDeleteBuffers(1, buffer, 0);
         }
 
-        for (int index = 0; index < positions.length; index += 2) {
-            int chunkX = positions[index];
-            int chunkZ = positions[index + 1];
-            long key = chunkKey(chunkX, chunkZ);
-            if (gpuChunkMeshes.containsKey(key)) {
-                continue;
+        // Queue uploads instead of meshing an entire 3x3 world in one frame.
+        for (Long key : activeChunkKeys) {
+            if (!gpuChunkMeshes.containsKey(key) && pendingChunkKeys.add(key)) {
+                pendingChunkMeshes.addLast(key);
             }
-
-            float[] vertices = NativeWorld.nativeBuildChunkMesh(chunkX, chunkZ);
-            if (vertices == null || vertices.length == 0) {
-                continue;
-            }
-            if (vertices.length % FLOATS_PER_VERTEX != 0) {
-                throw new IllegalStateException("Rust returned a malformed chunk mesh");
-            }
-
-            int[] buffer = new int[1];
-            GLES20.glGenBuffers(1, buffer, 0);
-            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, buffer[0]);
-            FloatBuffer vertexBuffer = ByteBuffer
-                    .allocateDirect(vertices.length * 4)
-                    .order(ByteOrder.nativeOrder())
-                    .asFloatBuffer();
-            vertexBuffer.put(vertices).position(0);
-            GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, vertices.length * 4,
-                    vertexBuffer, GLES20.GL_STATIC_DRAW);
-
-            gpuChunkMeshes.put(key, new ChunkGpuMesh(
-                    buffer[0], vertices.length / FLOATS_PER_VERTEX, chunkX, chunkZ));
         }
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
+    }
+
+    private void buildNextChunkMesh() {
+        Long queuedKey = pendingChunkMeshes.pollFirst();
+        if (queuedKey == null) {
+            return;
+        }
+
+        long key = queuedKey;
+        pendingChunkKeys.remove(key);
+        if (!activeChunkKeys.contains(key) || gpuChunkMeshes.containsKey(key)) {
+            return;
+        }
+
+        int chunkX = (int) (key >> 32);
+        int chunkZ = (int) key;
+        float[] vertices = NativeWorld.nativeBuildChunkMesh(chunkX, chunkZ);
+        if (vertices == null || vertices.length == 0) {
+            return;
+        }
+        if (vertices.length % FLOATS_PER_VERTEX != 0) {
+            throw new IllegalStateException("Rust returned a malformed chunk mesh");
+        }
+
+        int[] buffer = new int[1];
+        GLES20.glGenBuffers(1, buffer, 0);
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, buffer[0]);
+        FloatBuffer vertexBuffer = ByteBuffer
+                .allocateDirect(vertices.length * 4)
+                .order(ByteOrder.nativeOrder())
+                .asFloatBuffer();
+        vertexBuffer.put(vertices).position(0);
+        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, vertices.length * 4,
+                vertexBuffer, GLES20.GL_STATIC_DRAW);
+
+        gpuChunkMeshes.put(key, new ChunkGpuMesh(
+                buffer[0], vertices.length / FLOATS_PER_VERTEX, chunkX, chunkZ));
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
     }
 
