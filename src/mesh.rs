@@ -682,7 +682,9 @@ fn append_crossed_plant(
 ) {
     let x0 = x as f32 + 0.12;
     let x1 = x as f32 + 0.88;
-    let y0 = y as f32;
+    // Lift plant bases a tiny amount above the supporting block face. This avoids
+    // coplanar depth overlap with the grass/dirt top while keeping the flower visually grounded.
+    let y0 = y as f32 + 0.002;
     let y1 = y as f32 + 0.9;
     let z0 = z as f32 + 0.12;
     let z1 = z as f32 + 0.88;
