@@ -78,7 +78,6 @@ impl WorldGenerator {
         self.replace_surface(position, &mut chunk);
         self.carve_caves(position, &mut chunk);
         self.populate_legacy_features(position, &mut chunk);
-        self.add_deterministic_trees(position, &mut chunk);
         chunk.mark_saved();
         chunk
     }
@@ -758,73 +757,342 @@ impl WorldGenerator {
                 carve_ore_vein(chunk, position, &mut random, x, y, z, block, size);
             }
         }
+
+        // Alpha's tree count is sampled once at the population-chunk origin; it is
+        // not a per-column hash. Keep every draw on this chunk's shared JavaRandom.
+        let biome = self
+            .biomes
+            .biome_at(i64::from(origin_x) + 16, i64::from(origin_z) + 16)
+            .kind;
+        let tree_signal = self
+            .noise
+            .tree
+            .sample_2d(f64::from(origin_x) * 0.5, f64::from(origin_z) * 0.5);
+        let base_count = ((tree_signal / 8.0 + random.next_double() * 4.0 + 4.0) / 3.0) as i32;
+        let mut tree_count = i32::from(random.next_int(10) == 0);
+        match biome {
+            BiomeKind::Rainforest | BiomeKind::Forest | BiomeKind::Taiga => {
+                tree_count += base_count + 5;
+            }
+            BiomeKind::SeasonalForest => tree_count += base_count + 2,
+            BiomeKind::Desert | BiomeKind::IceDesert | BiomeKind::Plains => tree_count -= 20,
+            _ => {}
+        }
+
+        let mut use_big_tree = random.next_int(10) == 0;
+        if biome == BiomeKind::Rainforest && random.next_int(3) == 0 {
+            use_big_tree = true;
+        }
+
+        for _ in 0..tree_count.max(0) {
+            let x = origin_x + random.next_int(16) as i32 + 8;
+            let z = origin_z + random.next_int(16) as i32 + 8;
+            let y = surface_air_height(chunk, position, x, z);
+            if use_big_tree {
+                // The Alpha big-tree feature seeds its private Random with exactly
+                // one nextLong from the population stream. Its shape port follows next.
+                let _feature_seed = random.next_long();
+            } else {
+                grow_alpha_oak_tree(chunk, position, &mut random, x, y, z);
+            }
+        }
+
+        // The original client attempts two dandelion features before the optional
+        // rose/mushroom passes. These use the same 64-attempt flower feature.
+        for _ in 0..2 {
+            let x = origin_x + random.next_int(16) as i32 + 8;
+            let y = random.next_int(128) as i32;
+            let z = origin_z + random.next_int(16) as i32 + 8;
+            scatter_alpha_flower(chunk, position, &mut random, x, y, z, BlockId::DANDELION);
+        }
+        if random.next_int(2) == 0 {
+            let x = origin_x + random.next_int(16) as i32 + 8;
+            let y = random.next_int(128) as i32;
+            let z = origin_z + random.next_int(16) as i32 + 8;
+            scatter_alpha_flower(chunk, position, &mut random, x, y, z, BlockId::ROSE);
+        }
+        if random.next_int(4) == 0 {
+            let x = origin_x + random.next_int(16) as i32 + 8;
+            let y = random.next_int(128) as i32;
+            let z = origin_z + random.next_int(16) as i32 + 8;
+            scatter_alpha_flower(
+                chunk, position, &mut random, x, y, z, BlockId::BROWN_MUSHROOM,
+            );
+        }
+        if random.next_int(8) == 0 {
+            let x = origin_x + random.next_int(16) as i32 + 8;
+            let y = random.next_int(128) as i32;
+            let z = origin_z + random.next_int(16) as i32 + 8;
+            scatter_alpha_flower(
+                chunk, position, &mut random, x, y, z, BlockId::RED_MUSHROOM,
+            );
+        }
+
+        // Reeds, pumpkin and biome snow are kept in the Alpha order; their feature
+        // placement is confined to the currently generated chunk until cross-chunk
+        // world staging is introduced.
+        for _ in 0..10 {
+            let x = origin_x + random.next_int(16) as i32 + 8;
+            let y = random.next_int(128) as i32;
+            let z = origin_z + random.next_int(16) as i32 + 8;
+            scatter_alpha_reeds(chunk, position, &mut random, x, y, z);
+        }
+        if random.next_int(32) == 0 {
+            let x = origin_x + random.next_int(16) as i32 + 8;
+            let y = random.next_int(128) as i32;
+            let z = origin_z + random.next_int(16) as i32 + 8;
+            scatter_alpha_pumpkin(chunk, position, &mut random, x, y, z);
+        }
+        if biome == BiomeKind::Desert {
+            for _ in 0..10 {
+                let x = origin_x + random.next_int(16) as i32 + 8;
+                let y = random.next_int(128) as i32;
+                let z = origin_z + random.next_int(16) as i32 + 8;
+                scatter_alpha_snow(chunk, position, &mut random, x, y, z);
+            }
+        }
+
+        for _ in 0..50 {
+            let x = origin_x + random.next_int(16) as i32 + 8;
+            let y = random.next_int(random.next_int(120) + 8) as i32;
+            let z = origin_z + random.next_int(16) as i32 + 8;
+            place_alpha_spring(chunk, position, x, y, z, BlockId::WATER_FLOWING);
+        }
+        for _ in 0..20 {
+            let x = origin_x + random.next_int(16) as i32 + 8;
+            let y = random.next_int(random.next_int(random.next_int(112) + 8) + 8) as i32;
+            let z = origin_z + random.next_int(16) as i32 + 8;
+            place_alpha_spring(chunk, position, x, y, z, BlockId::LAVA_FLOWING);
+        }
+    }
+}
+
+fn surface_air_height(chunk: &Chunk, position: ChunkPos, x: i32, z: i32) -> i32 {
+    (1..WORLD_HEIGHT as i32)
+        .rev()
+        .find(|&y| {
+            let block = block_at(chunk, position, x, y, z);
+            !block.is_air() && !block.is_fluid()
+        })
+        .map_or(0, |y| y + 1)
+}
+
+/// Source-port of the ordinary Alpha tree feature. The height draw happens
+/// before all validation, exactly as in the original feature's generate method.
+fn grow_alpha_oak_tree(
+    chunk: &mut Chunk,
+    position: ChunkPos,
+    random: &mut JavaRandom,
+    x: i32,
+    y: i32,
+    z: i32,
+) -> bool {
+    let height = random.next_int(3) as i32 + 4;
+    if y < 1 || y + height + 1 > WORLD_HEIGHT as i32 {
+        return false;
     }
 
-    fn add_deterministic_trees(&self, position: ChunkPos, chunk: &mut Chunk) {
-        let origin_x = i64::from(position.x) * 16;
-        let origin_z = i64::from(position.z) * 16;
-        for local_x in 0..16_u8 {
-            for local_z in 0..16_u8 {
-                let world_x = origin_x + i64::from(local_x);
-                let world_z = origin_z + i64::from(local_z);
-                let tree_signal = self
-                    .noise
-                    .tree
-                    .sample_2d(world_x as f64 * 0.5, world_z as f64 * 0.5);
-                let density_hash = hash(self.seed ^ 0x5452_4545, world_x, world_z);
-                if density_hash % 173 != 0 || tree_signal < -0.35 {
-                    continue;
-                }
-                let biome = self.biomes.biome_at(world_x, world_z);
-                if biome.is_desert() || biome.kind == BiomeKind::Plains {
-                    continue;
-                }
-                let ground = (1..128_i32)
-                    .rev()
-                    .find(|&y| {
-                        chunk
-                            .get_block(
-                                LocalBlockPos::new(local_x, y as u8, local_z)
-                                    .expect("tree scan coordinate valid"),
-                            )
-                            .is_solid_for_player()
-                    })
-                    .unwrap_or(0);
-                if ground <= SEA_LEVEL + 3 || ground + 6 >= WORLD_HEIGHT as i32 {
-                    continue;
-                }
-                let tree_height = 4 + (hash(self.seed ^ 0x4C45_4146, world_x, world_z) % 2) as i32;
-                for offset in 1..=tree_height {
-                    set_global(
-                        chunk,
-                        position,
-                        world_x as i32,
-                        ground + offset,
-                        world_z as i32,
-                        BlockId::LOG,
-                    );
-                }
-                let crown_y = ground + tree_height;
-                for dy in -1..=2 {
-                    let radius: i64 = if dy == 2 { 1 } else { 2 };
-                    for dx in -radius..=radius {
-                        for dz in -radius..=radius {
-                            if dx.abs() + dz.abs() > radius + 1 {
-                                continue;
-                            }
-                            set_global(
-                                chunk,
-                                position,
-                                (world_x + dx) as i32,
-                                crown_y + dy,
-                                (world_z + dz) as i32,
-                                BlockId::LEAVES,
-                            );
-                        }
-                    }
+    for layer_y in y..=y + 1 + height {
+        let radius = if layer_y == y {
+            0
+        } else if layer_y >= y + 1 + height - 2 {
+            2
+        } else {
+            1
+        };
+        for check_x in x - radius..=x + radius {
+            for check_z in z - radius..=z + radius {
+                let block = block_at(chunk, position, check_x, layer_y, check_z);
+                if !block.is_air() && block != BlockId::LEAVES {
+                    return false;
                 }
             }
         }
+    }
+
+    let soil = block_at(chunk, position, x, y - 1, z);
+    if soil != BlockId::GRASS && soil != BlockId::DIRT {
+        return false;
+    }
+    if y >= WORLD_HEIGHT as i32 - height - 1 {
+        return false;
+    }
+    set_global(chunk, position, x, y - 1, z, BlockId::DIRT);
+
+    for leaf_y in y - 3 + height..=y + height {
+        let offset = leaf_y - (y + height);
+        let radius = 1 - offset / 2;
+        for leaf_x in x - radius..=x + radius {
+            for leaf_z in z - radius..=z + radius {
+                let is_corner = (leaf_x - x).abs() == radius
+                    && (leaf_z - z).abs() == radius;
+                if is_corner && offset != 0 && random.next_int(2) == 0 {
+                    continue;
+                }
+                let existing = block_at(chunk, position, leaf_x, leaf_y, leaf_z);
+                if existing.is_air() || existing == BlockId::LEAVES || !existing.is_solid_for_player() {
+                    set_global(chunk, position, leaf_x, leaf_y, leaf_z, BlockId::LEAVES);
+                }
+            }
+        }
+    }
+
+    for log_y in y..y + height {
+        let existing = block_at(chunk, position, x, log_y, z);
+        if existing.is_air() || existing == BlockId::LEAVES {
+            set_global(chunk, position, x, log_y, z, BlockId::LOG);
+        }
+    }
+    true
+}
+
+fn scatter_alpha_flower(
+    chunk: &mut Chunk,
+    position: ChunkPos,
+    random: &mut JavaRandom,
+    center_x: i32,
+    center_y: i32,
+    center_z: i32,
+    plant: BlockId,
+) {
+    for _ in 0..64 {
+        let x = center_x + random.next_int(8) as i32 - random.next_int(8) as i32;
+        let y = center_y + random.next_int(4) as i32 - random.next_int(4) as i32;
+        let z = center_z + random.next_int(8) as i32 - random.next_int(8) as i32;
+        if block_at(chunk, position, x, y, z).is_air()
+            && matches!(
+                block_at(chunk, position, x, y - 1, z),
+                BlockId::GRASS | BlockId::DIRT
+            )
+        {
+            set_global(chunk, position, x, y, z, plant);
+        }
+    }
+}
+
+fn scatter_alpha_reeds(
+    chunk: &mut Chunk,
+    position: ChunkPos,
+    random: &mut JavaRandom,
+    center_x: i32,
+    center_y: i32,
+    center_z: i32,
+) {
+    for _ in 0..20 {
+        let x = center_x + random.next_int(4) as i32 - random.next_int(4) as i32;
+        let z = center_z + random.next_int(4) as i32 - random.next_int(4) as i32;
+        if !block_at(chunk, position, x, center_y, z).is_air()
+            || ![
+                block_at(chunk, position, x - 1, center_y - 1, z),
+                block_at(chunk, position, x + 1, center_y - 1, z),
+                block_at(chunk, position, x, center_y - 1, z - 1),
+                block_at(chunk, position, x, center_y - 1, z + 1),
+            ]
+            .iter()
+            .any(|block| *block == BlockId::WATER_FLOWING || *block == BlockId::WATER_STILL)
+        {
+            continue;
+        }
+        let height = 2 + random.next_int(random.next_int(3) + 1) as i32;
+        for offset in 0..height {
+            let target_y = center_y + offset;
+            if block_at(chunk, position, x, target_y, z).is_air()
+                && matches!(
+                    block_at(chunk, position, x, target_y - 1, z),
+                    BlockId::GRASS | BlockId::DIRT | BlockId::SAND | BlockId::SUGARCANE
+                )
+            {
+                set_global(chunk, position, x, target_y, z, BlockId::SUGARCANE);
+            }
+        }
+    }
+}
+
+fn scatter_alpha_pumpkin(
+    chunk: &mut Chunk,
+    position: ChunkPos,
+    random: &mut JavaRandom,
+    center_x: i32,
+    center_y: i32,
+    center_z: i32,
+) {
+    for _ in 0..64 {
+        let x = center_x + random.next_int(8) as i32 - random.next_int(8) as i32;
+        let y = center_y + random.next_int(4) as i32 - random.next_int(4) as i32;
+        let z = center_z + random.next_int(8) as i32 - random.next_int(8) as i32;
+        if block_at(chunk, position, x, y, z).is_air()
+            && matches!(
+                block_at(chunk, position, x, y - 1, z),
+                BlockId::GRASS | BlockId::DIRT
+            )
+        {
+            let local = world_to_local(position, x, y, z);
+            if let Some(local) = local {
+                chunk.set_block(local, BlockId::PUMPKIN);
+                chunk.set_metadata(local, random.next_int(4) as u8);
+            }
+        }
+    }
+}
+
+fn scatter_alpha_snow(
+    chunk: &mut Chunk,
+    position: ChunkPos,
+    random: &mut JavaRandom,
+    center_x: i32,
+    center_y: i32,
+    center_z: i32,
+) {
+    for _ in 0..10 {
+        let x = center_x + random.next_int(8) as i32 - random.next_int(8) as i32;
+        let y = center_y + random.next_int(4) as i32 - random.next_int(4) as i32;
+        let z = center_z + random.next_int(8) as i32 - random.next_int(8) as i32;
+        if !block_at(chunk, position, x, y, z).is_air() {
+            continue;
+        }
+        let height = 1 + random.next_int(random.next_int(3) + 1) as i32;
+        for offset in 0..height {
+            let target_y = y + offset;
+            if block_at(chunk, position, x, target_y, z).is_air()
+                && matches!(
+                    block_at(chunk, position, x, target_y - 1, z),
+                    BlockId::GRASS | BlockId::DIRT | BlockId::STONE
+                )
+            {
+                set_global(chunk, position, x, target_y, z, BlockId::SNOW_LAYER);
+            }
+        }
+    }
+}
+
+fn place_alpha_spring(
+    chunk: &mut Chunk,
+    position: ChunkPos,
+    x: i32,
+    y: i32,
+    z: i32,
+    fluid: BlockId,
+) {
+    if !(1..WORLD_HEIGHT as i32 - 1).contains(&y)
+        || block_at(chunk, position, x, y + 1, z) != BlockId::STONE
+        || block_at(chunk, position, x, y - 1, z) != BlockId::STONE
+    {
+        return;
+    }
+    let center = block_at(chunk, position, x, y, z);
+    if center != BlockId::AIR && center != BlockId::STONE {
+        return;
+    }
+    let sides = [
+        block_at(chunk, position, x - 1, y, z),
+        block_at(chunk, position, x + 1, y, z),
+        block_at(chunk, position, x, y, z - 1),
+        block_at(chunk, position, x, y, z + 1),
+    ];
+    let stone_count = sides.iter().filter(|block| **block == BlockId::STONE).count();
+    let air_count = sides.iter().filter(|block| **block == BlockId::AIR).count();
+    if stone_count == 3 && air_count == 1 {
+        set_global(chunk, position, x, y, z, fluid);
     }
 }
 
@@ -1260,21 +1528,39 @@ fn set_global(chunk: &mut Chunk, position: ChunkPos, x: i32, y: i32, z: i32, blo
     }
 }
 
-fn hash(seed: i64, x: i64, z: i64) -> u64 {
-    let mut value = seed as u64;
-    value ^= (x as u64).wrapping_mul(0x9E37_79B1_85EB_CA87);
-    value ^= (z as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F);
-    value = (value ^ (value >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    value = (value ^ (value >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    value ^ (value >> 31)
-}
-
 #[cfg(test)]
 mod tests {
     use super::WorldGenerator;
     use crate::block::BlockId;
     use crate::chunk::Chunk;
     use crate::coordinates::{ChunkPos, LocalBlockPos};
+
+    #[test]
+    fn alpha_oak_feature_places_a_trunk_and_canopy_on_grass() {
+        let position = ChunkPos::new(0, 0);
+        let mut chunk = Chunk::new(position);
+        for x in 4..=12 {
+            for z in 4..=12 {
+                chunk.set_block(
+                    LocalBlockPos::new(x, 63, z).expect("valid soil"),
+                    BlockId::GRASS,
+                );
+            }
+        }
+        let mut random = crate::rng::JavaRandom::new(42);
+        assert!(super::grow_alpha_oak_tree(
+            &mut chunk, position, &mut random, 8, 64, 8,
+        ));
+        assert_eq!(
+            chunk.get_block(LocalBlockPos::new(8, 64, 8).unwrap()),
+            BlockId::LOG
+        );
+        assert!(
+            (0..16).any(|x| (0..16).any(|z| {
+                chunk.get_block(LocalBlockPos::new(x, 68, z).unwrap()) == BlockId::LEAVES
+            }))
+        );
+    }
 
     #[test]
     fn alpha_density_is_deterministic_for_a_fixed_seed() {
