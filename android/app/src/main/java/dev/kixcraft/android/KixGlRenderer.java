@@ -120,6 +120,8 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
     private boolean meshBuildInFlight;
     private int meshGeneration;
     private volatile TextView fpsView;
+    private volatile HealthHudView healthHudView;
+    private int healthRefreshTicks;
     private long fpsWindowStartNanos;
     private int fpsFrameCount;
 
@@ -140,6 +142,9 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
     private int playerItemBuffer;
     private int droppedItemBuffer;
     private int mobModelBuffer;
+    private int cloudTextureId;
+    private int cloudBuffer;
+    private float cloudDrift;
     private final int[] mobTextureIds = new int[16];
     private static final String[] MOB_TEXTURE_FILES = {
             "sheep.png", "sheep_fur.png", "pig.png", "cow.png",
@@ -204,6 +209,13 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
 
     void setFpsView(TextView view) {
         fpsView = view;
+    }
+
+    void setHealthHudView(HealthHudView view) {
+        healthHudView = view;
+        if (view != null) {
+            view.post(() -> view.setHealth(NativeWorld.nativeGetPlayerHealth()));
+        }
     }
 
     interface ItemPickupListener {
@@ -538,11 +550,11 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
 
             boolean hostileActive = mob.kind.hostile && dark
                     && distanceSquared < 400.0f;
-            boolean passiveFlee = !mob.kind.hostile && distanceSquared < 16.0f;
-            if (hostileActive || passiveFlee) {
-                float sign = passiveFlee ? -1.0f : 1.0f;
-                mob.yaw = (float) Math.toDegrees(
-                        Math.atan2(-dx * sign, dz * sign));
+            // Alpha passive creatures do not sprint away from the player. Let them turn
+            // naturally toward a nearby player so the head remains visible when approached.
+            boolean passiveAttention = !mob.kind.hostile && distanceSquared < 100.0f;
+            if (hostileActive || passiveAttention) {
+                mob.yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
                 mob.wanderTicks = Math.max(mob.wanderTicks, 2);
             } else if (mob.wanderTicks <= 0) {
                 mob.yaw = ((nextMobRandom() >>> 1) % 6283) * 0.1f;
@@ -553,23 +565,27 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
             if (mobAiTick % 5 == 0) {
                 float heading = (float) Math.toRadians(mob.yaw);
                 float speed = hostileActive ? 0.034f
-                        : passiveFlee ? 0.038f : 0.018f;
+                        : passiveAttention ? 0.0f : 0.018f;
                 if (mob.kind == MobKind.SPIDER && hostileActive) {
                     speed *= 1.5f;
                 }
-                float nextX = mob.x - (float) Math.sin(heading) * speed;
-                float nextZ = mob.z + (float) Math.cos(heading) * speed;
-                float groundY = NativeWorld.nativeGetSheepGroundY(
-                        nextX, nextZ, mob.y + 2.0f, mob.kind.grassSpawn);
-                if (groundY >= 0.0f && Math.abs(groundY - mob.y) <= 0.75f) {
-                    mob.x = nextX;
-                    mob.z = nextZ;
-                    mob.y = groundY;
-                    mob.walkBlend += (1.0f - mob.walkBlend) * 0.42f;
-                    mob.walkPhase += hostileActive || passiveFlee ? 0.62f : 0.43f;
+                if (speed > 0.0f) {
+                    float nextX = mob.x - (float) Math.sin(heading) * speed;
+                    float nextZ = mob.z + (float) Math.cos(heading) * speed;
+                    float groundY = NativeWorld.nativeGetSheepGroundY(
+                            nextX, nextZ, mob.y + 2.0f, mob.kind.grassSpawn);
+                    if (groundY >= 0.0f && Math.abs(groundY - mob.y) <= 0.75f) {
+                        mob.x = nextX;
+                        mob.z = nextZ;
+                        mob.y = groundY;
+                        mob.walkBlend += (1.0f - mob.walkBlend) * 0.42f;
+                        mob.walkPhase += hostileActive ? 0.62f : 0.43f;
+                    } else {
+                        mob.wanderTicks = 0;
+                        mob.walkBlend *= 0.42f;
+                    }
                 } else {
-                    mob.wanderTicks = 0;
-                    mob.walkBlend *= 0.42f;
+                    mob.walkBlend *= 0.72f;
                 }
             } else {
                 mob.walkBlend *= 0.96f;
@@ -1001,12 +1017,33 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
     }
 
     private void updatePlayerState(float[] state) {
-        if (state == null || state.length < 9) {
+        if (state == null || state.length < 9 || (state.length - 9) % 2 != 0) {
             throw new IllegalStateException("Rust returned an invalid player state");
         }
-        playerState = state;
+        System.arraycopy(state, 0, playerState = new float[9], 0, 9);
         yaw = state[3];
         pitch = state[4];
+        if (state.length > 9) {
+            int[] dirtyChunks = new int[state.length - 9];
+            for (int index = 9; index < state.length; index++) {
+                dirtyChunks[index - 9] = Math.round(state[index]);
+            }
+            markFluidMeshesDirty(dirtyChunks);
+        }
+    }
+
+    private void markFluidMeshesDirty(int[] positions) {
+        if (positions == null || positions.length == 0 || positions.length % 2 != 0) {
+            return;
+        }
+        for (int index = 0; index < positions.length; index += 2) {
+            long key = chunkKey(positions[index], positions[index + 1]);
+            if (!activeChunkKeys.contains(key)) {
+                continue;
+            }
+            chunkRevisions.put(key, chunkRevisions.getOrDefault(key, 0) + 1);
+            scheduleUrgentChunkMesh(key);
+        }
     }
 
     @Override
@@ -1033,6 +1070,13 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
 
         textureId = loadAtlasTexture();
         skinTextureId = loadTextureAsset("char.png", 64, 32);
+        cloudTextureId = loadTextureAsset("clouds.png", 256, 256);
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, cloudTextureId);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,
+                GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_REPEAT);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,
+                GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_REPEAT);
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0);
         for (int index = 0; index < MOB_TEXTURE_FILES.length; index++) {
             mobTextureIds[index] = loadTextureAsset(MOB_TEXTURE_FILES[index], 64, 32);
         }
@@ -1041,6 +1085,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         playerItemBuffer = createArrayBuffer();
         droppedItemBuffer = createArrayBuffer();
         mobModelBuffer = createArrayBuffer();
+        cloudBuffer = createArrayBuffer();
         float[] blockVertices = buildClipBlock(selectedBlockTile);
         heldBlockVertexCount = blockVertices.length / FLOATS_PER_VERTEX;
         uploadVertices(heldBlockBuffer, blockVertices, GLES20.GL_STATIC_DRAW);
@@ -1077,7 +1122,8 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         GLES20.glViewport(0, 0, safeWidth, safeHeight);
         float aspect = (float) safeWidth / (float) safeHeight;
         projection = perspective(aspect,
-                (float) Math.toRadians(fieldOfView), 0.05f, Math.max(64.0f, fogEndDistance + 12.0f));
+                (float) Math.toRadians(fieldOfView), 0.05f,
+                Math.max(240.0f, fogEndDistance + 32.0f));
         viewModelProjection = perspective(aspect,
                 (float) Math.toRadians(68.0f), 0.05f, 8.0f);
     }
@@ -1095,6 +1141,14 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         while (tickAccumulator >= 0.05) {
             updatePlayerState(NativeWorld.nativeStepPlayer(
                     moveForward, moveStrafe, jumpHeld, yaw, pitch));
+            if (++healthRefreshTicks >= 10) {
+                healthRefreshTicks = 0;
+                HealthHudView healthView = healthHudView;
+                if (healthView != null) {
+                    float health = NativeWorld.nativeGetPlayerHealth();
+                    healthView.post(() -> healthView.setHealth(health));
+                }
+            }
             updateDroppedItems();
             worldTimeTicks = (worldTimeTicks + 1L) % DAY_LENGTH_TICKS;
             updateMobs();
@@ -1163,6 +1217,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         }
 
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
+        renderClouds(mvp, cameraX, cameraY, cameraZ, (float) elapsed);
         renderDroppedItems(mvp, cameraX, cameraY, cameraZ);
         renderMobs(mvp, cameraX, cameraY, cameraZ);
 
@@ -1362,6 +1417,47 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
                 false, STRIDE_BYTES, 6 * 4);
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vertexCount);
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
+    }
+
+    private void renderClouds(
+            float[] mvp, float cameraX, float cameraY, float cameraZ, float elapsed) {
+        if (cloudTextureId == 0 || cloudBuffer == 0) {
+            return;
+        }
+        cloudDrift = (cloudDrift + elapsed * 0.0045f) % 1.0f;
+        float half = 112.0f;
+        float centerX = playerState[0];
+        float centerZ = playerState[2];
+        float cloudY = 120.0f;
+        float u0 = cloudDrift;
+        float u1 = cloudDrift + 4.0f;
+        float v0 = 0.0f;
+        float v1 = 4.0f;
+        FloatBuilder builder = new FloatBuilder();
+        appendCloudQuad(builder,
+                centerX - half, cloudY, centerZ - half,
+                centerX + half, cloudY, centerZ + half,
+                u0, v0, u1, v1);
+        float[] vertices = builder.toArray();
+        uploadVertices(cloudBuffer, vertices, GLES20.GL_DYNAMIC_DRAW);
+        GLES20.glDepthMask(false);
+        drawBuffer(cloudBuffer, vertices.length / FLOATS_PER_VERTEX,
+                cloudTextureId, mvp, cameraX, cameraY, cameraZ,
+                170.0f, 230.0f);
+        GLES20.glDepthMask(true);
+    }
+
+    private void appendCloudQuad(
+            FloatBuilder builder,
+            float minX, float y, float minZ,
+            float maxX, float maxY, float maxZ,
+            float u0, float v0, float u1, float v1) {
+        builder.add(minX, y, minZ, u0, v0, 1.0f, 1.0f, 1.0f, 1.0f);
+        builder.add(maxX, y, minZ, u1, v0, 1.0f, 1.0f, 1.0f, 1.0f);
+        builder.add(maxX, y, maxZ, u1, v1, 1.0f, 1.0f, 1.0f, 1.0f);
+        builder.add(minX, y, minZ, u0, v0, 1.0f, 1.0f, 1.0f, 1.0f);
+        builder.add(maxX, y, maxZ, u1, v1, 1.0f, 1.0f, 1.0f, 1.0f);
+        builder.add(minX, y, maxZ, u0, v1, 1.0f, 1.0f, 1.0f, 1.0f);
     }
 
     private void renderFirstPersonHand() {
