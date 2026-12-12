@@ -1685,7 +1685,6 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeSaveWorld(
 #[cfg(test)]
 mod player_tag_tests {
     use super::player_tags;
-    use std::collections::BTreeSet;
     use crate::block::BlockId;
     use crate::coordinates::{ChunkPos, LocalBlockPos};
     use crate::nbt::Tag;
@@ -1693,6 +1692,7 @@ mod player_tag_tests {
     use crate::storage::StoredChunk;
     use crate::worldgen::WorldGenerator;
     use std::collections::BTreeMap;
+    use std::collections::BTreeSet;
 
     #[test]
     fn stream_prefetch_window_keeps_the_player_inside_before_and_after_crossing() {
