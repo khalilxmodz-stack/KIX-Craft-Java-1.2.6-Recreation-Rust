@@ -27,7 +27,7 @@ import javax.microedition.khronos.opengles.GL10;
 final class KixGlRenderer implements GLSurfaceView.Renderer {
     private static final int CHUNK_SIZE = 16;
     private static final int CHUNK_RADIUS = 1;
-    private static final int FLOATS_PER_VERTEX = 6;
+    private static final int FLOATS_PER_VERTEX = 9;
     private static final int STRIDE_BYTES = FLOATS_PER_VERTEX * 4;
     private static final long WORLD_SEED = 0x4B49584352414654L;
 
@@ -35,13 +35,16 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
             "attribute vec3 aPosition;\n"
                     + "attribute vec2 aUv;\n"
                     + "attribute float aShade;\n"
+                    + "attribute vec3 aTint;\n"
                     + "uniform mat4 uMvp;\n"
                     + "varying vec2 vUv;\n"
                     + "varying float vShade;\n"
+                    + "varying vec3 vTint;\n"
                     + "void main() {\n"
                     + "  gl_Position = uMvp * vec4(aPosition, 1.0);\n"
                     + "  vUv = aUv;\n"
                     + "  vShade = aShade;\n"
+                    + "  vTint = aTint;\n"
                     + "}\n";
 
     private static final String FRAGMENT_SHADER =
@@ -49,9 +52,10 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
                     + "uniform sampler2D uTexture;\n"
                     + "varying vec2 vUv;\n"
                     + "varying float vShade;\n"
+                    + "varying vec3 vTint;\n"
                     + "void main() {\n"
                     + "  vec4 texel = texture2D(uTexture, vUv);\n"
-                    + "  gl_FragColor = vec4(texel.rgb * vShade, texel.a);\n"
+                    + "  gl_FragColor = vec4(texel.rgb * vShade * vTint, texel.a);\n"
                     + "}\n";
 
     private final Context context;
@@ -86,6 +90,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
     private int positionLocation;
     private int uvLocation;
     private int shadeLocation;
+    private int tintLocation;
     private int mvpLocation;
     private int samplerLocation;
     private float[] projection = identity();
@@ -189,6 +194,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         positionLocation = GLES20.glGetAttribLocation(program, "aPosition");
         uvLocation = GLES20.glGetAttribLocation(program, "aUv");
         shadeLocation = GLES20.glGetAttribLocation(program, "aShade");
+        tintLocation = GLES20.glGetAttribLocation(program, "aTint");
         mvpLocation = GLES20.glGetUniformLocation(program, "uMvp");
         samplerLocation = GLES20.glGetUniformLocation(program, "uTexture");
 
@@ -290,12 +296,15 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
             GLES20.glEnableVertexAttribArray(positionLocation);
             GLES20.glEnableVertexAttribArray(uvLocation);
             GLES20.glEnableVertexAttribArray(shadeLocation);
+            GLES20.glEnableVertexAttribArray(tintLocation);
             GLES20.glVertexAttribPointer(positionLocation, 3, GLES20.GL_FLOAT,
                     false, STRIDE_BYTES, 0);
             GLES20.glVertexAttribPointer(uvLocation, 2, GLES20.GL_FLOAT,
                     false, STRIDE_BYTES, 3 * 4);
             GLES20.glVertexAttribPointer(shadeLocation, 1, GLES20.GL_FLOAT,
                     false, STRIDE_BYTES, 5 * 4);
+            GLES20.glVertexAttribPointer(tintLocation, 3, GLES20.GL_FLOAT,
+                    false, STRIDE_BYTES, 6 * 4);
             GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, chunk.vertexCount);
         }
 
