@@ -108,15 +108,18 @@ impl PlayerPhysics {
         let initial_ground_drag = self.ground_drag(world);
         let ground_acceleration =
             GROUND_ACCELERATION * (GROUND_ACCELERATION_FACTOR / initial_ground_drag.powi(3));
-        self.move_flying(
-            strafe as f64,
-            forward as f64,
-            if was_grounded {
-                ground_acceleration
-            } else {
-                AIR_ACCELERATION
-            },
-        );
+        let movement_acceleration = if in_water {
+            // Swimming uses fluid resistance even when the feet touch the river bed;
+            // do not accidentally apply the much stronger ground acceleration.
+            WATER_ACCELERATION
+        } else if in_lava {
+            LAVA_ACCELERATION
+        } else if was_grounded {
+            ground_acceleration
+        } else {
+            AIR_ACCELERATION
+        };
+        self.move_flying(strafe as f64, forward as f64, movement_acceleration);
 
         if jump && was_grounded && !in_water && !in_lava {
             self.velocity_y = JUMP_VELOCITY;
@@ -183,6 +186,16 @@ impl PlayerPhysics {
         };
         self.velocity_x *= horizontal_drag;
         self.velocity_z *= horizontal_drag;
+        if in_water {
+            let horizontal_speed = (self.velocity_x * self.velocity_x
+                + self.velocity_z * self.velocity_z)
+                .sqrt();
+            if horizontal_speed > WATER_MAX_HORIZONTAL_SPEED {
+                let scale = WATER_MAX_HORIZONTAL_SPEED / horizontal_speed;
+                self.velocity_x *= scale;
+                self.velocity_z *= scale;
+            }
+        }
 
         self.velocity_y *= if in_water {
             WATER_DRAG
@@ -475,6 +488,33 @@ mod tests {
         assert_eq!(player.health, 15.0);
         assert!(player.on_ground);
         assert_eq!(player.fall_distance, 0.0);
+    }
+
+    #[test]
+    fn swimming_uses_fluid_acceleration_and_is_slower_than_ground_movement() {
+        fn sustained_speed(in_water: bool) -> f64 {
+            let mut world = floor_world();
+            if in_water {
+                let mut chunk = world.remove_chunk(ChunkPos::new(0, 0)).unwrap();
+                for y in 1..4 {
+                    chunk.set_block(LocalBlockPos::new(4, y, 4).unwrap(), BlockId::WATER_STILL);
+                }
+                world.insert_chunk(chunk);
+            }
+
+            let mut player = PlayerPhysics::new(4.5, 1.0, 4.5);
+            player.on_ground = true;
+            for _ in 0..100 {
+                player.tick(&world, 1.0, 0.0, false, 0.0, 0.0);
+            }
+            (player.velocity_x * player.velocity_x + player.velocity_z * player.velocity_z).sqrt()
+        }
+
+        let ground_speed = sustained_speed(false);
+        let swimming_speed = sustained_speed(true);
+        assert!(swimming_speed < ground_speed * 0.35,
+            "water speed {swimming_speed} should be much lower than ground speed {ground_speed}");
+        assert!(swimming_speed <= super::WATER_MAX_HORIZONTAL_SPEED + 1.0e-9);
     }
 
     #[test]
