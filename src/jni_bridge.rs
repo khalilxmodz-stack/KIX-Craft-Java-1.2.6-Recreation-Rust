@@ -371,6 +371,14 @@ fn render_assets() -> Result<&'static RenderAssets, String> {
 /// Builds a new streaming window off the simulation/render locks.
 /// Terrain generation, disk reads, lighting and stale-chunk saves all happen on the caller's
 /// worker thread; the live session is locked only to take a snapshot and publish the result.
+fn chunk_within_window(position: ChunkPos, center: ChunkPos, radius: i32) -> bool {
+    let radius = radius.max(0);
+    position.x >= center.x.saturating_sub(radius)
+        && position.x <= center.x.saturating_add(radius)
+        && position.z >= center.z.saturating_sub(radius)
+        && position.z <= center.z.saturating_add(radius)
+}
+
 fn stream_world_to(center: ChunkPos) -> Result<(ChunkPos, Vec<i32>), String> {
     let center = ChunkPos::new(
         center.x.clamp(-100_000, 100_000),
@@ -458,10 +466,7 @@ fn stream_world_to(center: ChunkPos) -> Result<(ChunkPos, Vec<i32>), String> {
         // If the player moved again or block edits happened while generation was running,
         // discard this stale preparation. The renderer will request the newest center.
         let player_chunk = session.player.chunk_position();
-        let player_inside_new_window = player_chunk.x >= min_x
-            && player_chunk.x <= max_x
-            && player_chunk.z >= min_z
-            && player_chunk.z <= max_z;
+        let player_inside_new_window = chunk_within_window(player_chunk, center, radius);
         if session.center != base_center
             || session.world_revision != base_revision
             || !player_inside_new_window
@@ -1119,6 +1124,18 @@ mod player_tag_tests {
     use crate::storage::StoredChunk;
     use crate::worldgen::WorldGenerator;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn stream_prefetch_window_keeps_the_player_inside_before_and_after_crossing() {
+        use crate::coordinates::ChunkPos;
+
+        let center = ChunkPos::new(12, -7);
+        assert!(super::chunk_within_window(ChunkPos::new(13, -7), center, 1));
+        assert!(super::chunk_within_window(ChunkPos::new(12, -8), center, 1));
+        assert!(super::chunk_within_window(ChunkPos::new(13, -8), center, 1));
+        assert!(!super::chunk_within_window(ChunkPos::new(14, -7), center, 1));
+        assert!(!super::chunk_within_window(ChunkPos::new(12, -9), center, 1));
+    }
 
     #[test]
     fn staying_in_the_same_chunk_does_not_regenerate_or_relight_the_world() {
