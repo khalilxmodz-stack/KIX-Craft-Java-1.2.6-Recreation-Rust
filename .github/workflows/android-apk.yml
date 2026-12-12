@@ -32,12 +32,11 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Stage classic player skin
+      - name: Stage classic player and Alpha mob textures
         run: |
           mkdir -p android/app/src/main/assets
           cp texture/mob/char.png android/app/src/main/assets/char.png
-          cp texture/mob/sheep.png android/app/src/main/assets/sheep.png
-          cp texture/mob/sheep_fur.png android/app/src/main/assets/sheep_fur.png
+          cp texture/mob/alpha_mobs.png android/app/src/main/assets/alpha_mobs.png
           cp texture/gui/gui.png android/app/src/main/assets/gui.png
           cp texture/gui/inventory.png android/app/src/main/assets/inventory.png
 
@@ -82,7 +81,7 @@ jobs:
       - name: Upload installable debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: kix-craft-android-debug
+          name: rmc-android-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
