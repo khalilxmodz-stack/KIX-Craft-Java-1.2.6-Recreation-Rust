@@ -25,11 +25,11 @@ The Rust generator now contains an independent port of the main Alpha terrain an
 - Alpha surface replacement, sea level at Y=64, water below sea level, cold-column snow layer and bedrock.
 - Java 48-bit Random streams; cave source chunks are sampled across a 17×17 neighbourhood and every tunnel path starts its own Random from the source feature stream's nextLong.
 - Population order for water/lava lakes, eight dungeon attempts, ten clay attempts and the dirt/gravel/coal/iron/gold/redstone/diamond deposits with the reference attempt counts and vertical ranges. Dungeon chest loot and spawner selection also consume their Random draws.
-- Replaced the earlier per-column hash tree scatter with Alpha's population-chunk tree-density calculation, biome-dependent tree counts, and the shared JavaRandom stream. Ordinary oak trees follow the reference height, clearance, canopy and trunk rules.
+- Replaced the earlier per-column hash tree scatter with Alpha's population-chunk tree-density calculation, biome-dependent tree counts, and the shared JavaRandom stream. Ordinary oak trees and large trees now generate trunks, branches and leaf clusters using private feature Random streams.
 - Added the ordered later population passes for dandelions, roses, mushrooms, reeds, pumpkins, desert snow attempts, and water/lava springs.
 - Population runs over a shared, one-chunk padded world region. Lake, dungeon, clay, ore, ordinary-tree, flower, reed, pumpkin, snow and spring writes now resolve in world coordinates and can update loaded neighbouring chunks. Android area loading uses this shared generation path rather than generating every requested chunk in isolation.
 
-Exact parity is not claimed yet. Big-tree geometry is not yet ported (the parent Random seed draw is preserved), the final biome snow-cover pass and several specialized feature rules remain incomplete, and exact comparison against original Alpha 1.2.6 output for known seeds is still required.
+Exact parity is not claimed yet. The final biome snow-cover pass, several specialized feature rules, and differential comparisons against original Alpha 1.2.6 output for known seeds remain outstanding.
 
 ## Metadata, block shapes and lighting
 

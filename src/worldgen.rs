@@ -1862,9 +1862,13 @@ mod tests {
             8,
         ));
         assert_eq!(world.get_block(BlockPos::new(8, 64, 8)), Some(BlockId::LOG));
+        let grown = world.get_chunk(position).expect("big-tree chunk still loaded");
         assert!(
-            world.get_block(BlockPos::new(8, 68, 8)) == Some(BlockId::LEAVES)
-                || world.get_block(BlockPos::new(8, 69, 8)) == Some(BlockId::LEAVES)
+            grown
+                .to_raw_bytes()
+                .into_iter()
+                .any(|block| block == BlockId::LEAVES.raw()),
+            "large tree should place leaf blocks"
         );
     }
 
