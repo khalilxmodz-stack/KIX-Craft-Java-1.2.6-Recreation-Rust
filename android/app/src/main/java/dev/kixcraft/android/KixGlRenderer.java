@@ -14,8 +14,10 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -109,6 +111,17 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
 
     private int program;
     private int textureId;
+    private int skinTextureId;
+    private int playerModelBuffer;
+    private int heldArmBuffer;
+    private int heldBlockBuffer;
+    private int playerItemBuffer;
+    private int playerModelVertexCount;
+    private int heldArmVertexCount;
+    private int heldBlockVertexCount;
+    private int playerItemVertexCount;
+    private int selectedBlockId = 1;
+    private int selectedBlockTile = 1;
     private int positionLocation;
     private int uvLocation;
     private int shadeLocation;
@@ -146,6 +159,16 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
 
     boolean placeTargetedBlock(int blockId) {
         return markChunkMeshesDirty(NativeWorld.nativePlaceBlock(blockId));
+    }
+
+    void setSelectedBlock(int blockId, int textureTile) {
+        selectedBlockId = Math.max(0, Math.min(255, blockId));
+        selectedBlockTile = Math.max(0, Math.min(255, textureTile));
+        if (heldBlockBuffer != 0) {
+            float[] vertices = buildClipBlock(selectedBlockTile);
+            heldBlockVertexCount = vertices.length / FLOATS_PER_VERTEX;
+            uploadVertices(heldBlockBuffer, vertices, GLES20.GL_STATIC_DRAW);
+        }
     }
 
     private boolean markChunkMeshesDirty(int[] positions) {
@@ -240,6 +263,17 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         fogEndLocation = GLES20.glGetUniformLocation(program, "uFogEnd");
 
         textureId = loadAtlasTexture();
+        skinTextureId = loadTextureAsset("char.png", 64, 32);
+        playerModelBuffer = createArrayBuffer();
+        heldArmBuffer = createArrayBuffer();
+        heldBlockBuffer = createArrayBuffer();
+        playerItemBuffer = createArrayBuffer();
+        float[] armVertices = buildClipArm();
+        heldArmVertexCount = armVertices.length / FLOATS_PER_VERTEX;
+        uploadVertices(heldArmBuffer, armVertices, GLES20.GL_STATIC_DRAW);
+        float[] blockVertices = buildClipBlock(selectedBlockTile);
+        heldBlockVertexCount = blockVertices.length / FLOATS_PER_VERTEX;
+        uploadVertices(heldBlockBuffer, blockVertices, GLES20.GL_STATIC_DRAW);
         gpuChunkMeshes.clear();
         pendingChunkMeshes.clear();
         pendingChunkKeys.clear();
@@ -347,6 +381,12 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         }
 
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
+
+        if (cameraDistance > 0.9f) {
+            renderThirdPersonPlayer(mvp, cameraX, cameraY, cameraZ);
+        } else {
+            renderFirstPersonHand();
+        }
     }
 
     private void requestWorldStreamBeforeLeavingLoadedWindow() {
@@ -459,6 +499,305 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
                     }
                 }
             }
+        }
+    }
+
+    private int createArrayBuffer() {
+        int[] buffers = new int[1];
+        GLES20.glGenBuffers(1, buffers, 0);
+        return buffers[0];
+    }
+
+    private void uploadVertices(int buffer, float[] vertices, int usage) {
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, buffer);
+        FloatBuffer data = ByteBuffer.allocateDirect(vertices.length * 4)
+                .order(ByteOrder.nativeOrder())
+                .asFloatBuffer();
+        data.put(vertices).position(0);
+        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, vertices.length * 4, data, usage);
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
+    }
+
+    private void drawBuffer(
+            int buffer, int vertexCount, int texture, float[] matrix,
+            float cameraX, float cameraY, float cameraZ, float fogStart, float fogEnd) {
+        if (buffer == 0 || vertexCount <= 0) {
+            return;
+        }
+        GLES20.glUseProgram(program);
+        GLES20.glUniformMatrix4fv(mvpLocation, 1, false, matrix, 0);
+        GLES20.glUniform3f(cameraPositionLocation, cameraX, cameraY, cameraZ);
+        GLES20.glUniform1f(fogStartLocation, fogStart);
+        GLES20.glUniform1f(fogEndLocation, fogEnd);
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture);
+        GLES20.glUniform1i(samplerLocation, 0);
+
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, buffer);
+        GLES20.glEnableVertexAttribArray(positionLocation);
+        GLES20.glEnableVertexAttribArray(uvLocation);
+        GLES20.glEnableVertexAttribArray(shadeLocation);
+        GLES20.glEnableVertexAttribArray(tintLocation);
+        GLES20.glVertexAttribPointer(positionLocation, 3, GLES20.GL_FLOAT,
+                false, STRIDE_BYTES, 0);
+        GLES20.glVertexAttribPointer(uvLocation, 2, GLES20.GL_FLOAT,
+                false, STRIDE_BYTES, 3 * 4);
+        GLES20.glVertexAttribPointer(shadeLocation, 1, GLES20.GL_FLOAT,
+                false, STRIDE_BYTES, 5 * 4);
+        GLES20.glVertexAttribPointer(tintLocation, 3, GLES20.GL_FLOAT,
+                false, STRIDE_BYTES, 6 * 4);
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vertexCount);
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
+    }
+
+    private void renderFirstPersonHand() {
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST);
+        float[] screenMatrix = identity();
+        drawBuffer(heldArmBuffer, heldArmVertexCount, skinTextureId,
+                screenMatrix, 0.0f, 0.0f, 0.0f, 1000.0f, 1001.0f);
+        if (selectedBlockId > 0) {
+            drawBuffer(heldBlockBuffer, heldBlockVertexCount, textureId,
+                    screenMatrix, 0.0f, 0.0f, 0.0f, 1000.0f, 1001.0f);
+        }
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST);
+    }
+
+    private void renderThirdPersonPlayer(
+            float[] mvp, float cameraX, float cameraY, float cameraZ) {
+        float[] modelVertices = buildPlayerModelVertices();
+        playerModelVertexCount = modelVertices.length / FLOATS_PER_VERTEX;
+        uploadVertices(playerModelBuffer, modelVertices, GLES20.GL_DYNAMIC_DRAW);
+        drawBuffer(playerModelBuffer, playerModelVertexCount, skinTextureId,
+                mvp, cameraX, cameraY, cameraZ, FOG_START, FOG_END);
+
+        if (selectedBlockId > 0) {
+            float[] itemVertices = buildPlayerHeldBlockVertices();
+            playerItemVertexCount = itemVertices.length / FLOATS_PER_VERTEX;
+            uploadVertices(playerItemBuffer, itemVertices, GLES20.GL_DYNAMIC_DRAW);
+            drawBuffer(playerItemBuffer, playerItemVertexCount, textureId,
+                    mvp, cameraX, cameraY, cameraZ, FOG_START, FOG_END);
+        }
+    }
+
+    private float[] buildClipArm() {
+        FloatBuilder builder = new FloatBuilder();
+        float[][] uv = {
+                pixelRect(44, 20, 4, 12, 64, 32),
+                pixelRect(52, 20, 4, 12, 64, 32),
+                pixelRect(40, 20, 4, 12, 64, 32),
+                pixelRect(48, 20, 4, 12, 64, 32),
+                pixelRect(44, 16, 4, 4, 64, 32),
+                pixelRect(48, 16, 4, 4, 64, 32)
+        };
+        appendBox(builder, 0.0f, 0.0f, 0.0f, 0.0f,
+                0.42f, -1.04f, 0.08f,
+                0.78f, -0.22f, 0.58f, uv);
+        return builder.toArray();
+    }
+
+    private float[] buildClipBlock(int tile) {
+        FloatBuilder builder = new FloatBuilder();
+        float[] rect = blockTileRect(tile);
+        float[][] uv = {rect, rect, rect, rect, rect, rect};
+        appendBox(builder, 0.0f, 0.0f, 0.0f, 0.0f,
+                0.20f, -0.58f, 0.52f,
+                0.52f, -0.26f, 0.88f, uv);
+        return builder.toArray();
+    }
+
+    private float[] buildPlayerModelVertices() {
+        FloatBuilder builder = new FloatBuilder();
+        float px = playerState[0];
+        float py = playerState[1];
+        float pz = playerState[2];
+        float yawRadians = (float) Math.toRadians(playerState[3]);
+
+        float[][] head = {
+                pixelRect(8, 8, 8, 8, 64, 32),
+                pixelRect(24, 8, 8, 8, 64, 32),
+                pixelRect(0, 8, 8, 8, 64, 32),
+                pixelRect(16, 8, 8, 8, 64, 32),
+                pixelRect(8, 0, 8, 8, 64, 32),
+                pixelRect(16, 0, 8, 8, 64, 32)
+        };
+        float[][] body = {
+                pixelRect(20, 20, 8, 12, 64, 32),
+                pixelRect(32, 20, 8, 12, 64, 32),
+                pixelRect(16, 20, 4, 12, 64, 32),
+                pixelRect(28, 20, 4, 12, 64, 32),
+                pixelRect(20, 16, 8, 4, 64, 32),
+                pixelRect(28, 16, 8, 4, 64, 32)
+        };
+        float[][] arm = {
+                pixelRect(44, 20, 4, 12, 64, 32),
+                pixelRect(52, 20, 4, 12, 64, 32),
+                pixelRect(40, 20, 4, 12, 64, 32),
+                pixelRect(48, 20, 4, 12, 64, 32),
+                pixelRect(44, 16, 4, 4, 64, 32),
+                pixelRect(48, 16, 4, 4, 64, 32)
+        };
+        float[][] leg = {
+                pixelRect(4, 20, 4, 12, 64, 32),
+                pixelRect(12, 20, 4, 12, 64, 32),
+                pixelRect(0, 20, 4, 12, 64, 32),
+                pixelRect(8, 20, 4, 12, 64, 32),
+                pixelRect(4, 16, 4, 4, 64, 32),
+                pixelRect(8, 16, 4, 4, 64, 32)
+        };
+
+        appendBox(builder, px, py, pz, yawRadians,
+                -0.25f, 1.38f, -0.25f, 0.25f, 1.88f, 0.25f, head);
+        appendBox(builder, px, py, pz, yawRadians,
+                -0.25f, 0.66f, -0.125f, 0.25f, 1.41f, 0.125f, body);
+        appendBox(builder, px, py, pz, yawRadians,
+                -0.50f, 0.66f, -0.125f, -0.25f, 1.41f, 0.125f, arm);
+        appendBox(builder, px, py, pz, yawRadians,
+                0.25f, 0.66f, -0.125f, 0.50f, 1.41f, 0.125f, arm);
+        appendBox(builder, px, py, pz, yawRadians,
+                -0.25f, 0.0f, -0.125f, 0.0f, 0.75f, 0.125f, leg);
+        appendBox(builder, px, py, pz, yawRadians,
+                0.0f, 0.0f, -0.125f, 0.25f, 0.75f, 0.125f, leg);
+        return builder.toArray();
+    }
+
+    private float[] buildPlayerHeldBlockVertices() {
+        FloatBuilder builder = new FloatBuilder();
+        float px = playerState[0];
+        float py = playerState[1];
+        float pz = playerState[2];
+        float yawRadians = (float) Math.toRadians(playerState[3]);
+        float[] rect = blockTileRect(selectedBlockTile);
+        float[][] uv = {rect, rect, rect, rect, rect, rect};
+        appendBox(builder, px, py, pz, yawRadians,
+                0.38f, 0.83f, 0.12f, 0.64f, 1.09f, 0.38f, uv);
+        return builder.toArray();
+    }
+
+    private void appendBox(
+            FloatBuilder builder,
+            float originX, float originY, float originZ, float yawRadians,
+            float minX, float minY, float minZ,
+            float maxX, float maxY, float maxZ,
+            float[][] uvRects) {
+        float[][][] faces = {
+                {{minX, minY, maxZ}, {maxX, minY, maxZ},
+                        {maxX, maxY, maxZ}, {minX, maxY, maxZ}},
+                {{maxX, minY, minZ}, {minX, minY, minZ},
+                        {minX, maxY, minZ}, {maxX, maxY, minZ}},
+                {{minX, minY, minZ}, {minX, minY, maxZ},
+                        {minX, maxY, maxZ}, {minX, maxY, minZ}},
+                {{maxX, minY, maxZ}, {maxX, minY, minZ},
+                        {maxX, maxY, minZ}, {maxX, maxY, maxZ}},
+                {{minX, maxY, maxZ}, {maxX, maxY, maxZ},
+                        {maxX, maxY, minZ}, {minX, maxY, minZ}},
+                {{minX, minY, minZ}, {maxX, minY, minZ},
+                        {maxX, minY, maxZ}, {minX, minY, maxZ}}
+        };
+        int[] order = {0, 1, 2, 0, 2, 3};
+        for (int face = 0; face < faces.length; face++) {
+            float[] uv = uvRects[face];
+            float[][] faceUv = {
+                    {uv[0], uv[3]},
+                    {uv[2], uv[3]},
+                    {uv[2], uv[1]},
+                    {uv[0], uv[1]}
+            };
+            for (int index : order) {
+                float x = faces[face][index][0];
+                float y = faces[face][index][1];
+                float z = faces[face][index][2];
+                float worldX = originX + x * (float) Math.cos(yawRadians)
+                        - z * (float) Math.sin(yawRadians);
+                float worldZ = originZ + x * (float) Math.sin(yawRadians)
+                        + z * (float) Math.cos(yawRadians);
+                builder.add(worldX, originY + y, worldZ,
+                        faceUv[index][0], faceUv[index][1], 1.0f, 1.0f, 1.0f, 1.0f);
+            }
+        }
+    }
+
+    private static float[] pixelRect(
+            int x, int y, int width, int height, int textureWidth, int textureHeight) {
+        return new float[] {
+                x / (float) textureWidth,
+                y / (float) textureHeight,
+                (x + width) / (float) textureWidth,
+                (y + height) / (float) textureHeight
+        };
+    }
+
+    private static float[] blockTileRect(int tile) {
+        int x = (tile & 15) * 16;
+        int y = (tile >>> 4) * 16;
+        return new float[] {
+                (x + 0.5f) / 256.0f,
+                (y + 0.5f) / 256.0f,
+                (x + 15.5f) / 256.0f,
+                (y + 15.5f) / 256.0f
+        };
+    }
+
+    private int loadTextureAsset(String name, int expectedWidth, int expectedHeight) {
+        Bitmap bitmap = null;
+        try (InputStream stream = context.getAssets().open(name)) {
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inScaled = false;
+            options.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            bitmap = BitmapFactory.decodeStream(stream, null, options);
+            if (bitmap == null || bitmap.getWidth() != expectedWidth
+                    || bitmap.getHeight() != expectedHeight) {
+                throw new IllegalStateException(name + " has an unexpected texture size");
+            }
+            int[] texture = new int[1];
+            GLES20.glGenTextures(1, texture, 0);
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture[0]);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,
+                    GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_NEAREST);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,
+                    GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_NEAREST);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,
+                    GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,
+                    GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
+            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0);
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0);
+            return texture[0];
+        } catch (IOException exception) {
+            throw new IllegalStateException("Could not load " + name, exception);
+        } finally {
+            if (bitmap != null) {
+                bitmap.recycle();
+            }
+        }
+    }
+
+    private static final class FloatBuilder {
+        private float[] values = new float[2048];
+        private int size;
+
+        void add(
+                float x, float y, float z, float u, float v,
+                float shade, float red, float green, float blue) {
+            if (size + 9 > values.length) {
+                float[] grown = new float[values.length * 2];
+                System.arraycopy(values, 0, grown, 0, size);
+                values = grown;
+            }
+            values[size++] = x;
+            values[size++] = y;
+            values[size++] = z;
+            values[size++] = u;
+            values[size++] = v;
+            values[size++] = shade;
+            values[size++] = red;
+            values[size++] = green;
+            values[size++] = blue;
+        }
+
+        float[] toArray() {
+            float[] result = new float[size];
+            System.arraycopy(values, 0, result, 0, size);
+            return result;
         }
     }
 
