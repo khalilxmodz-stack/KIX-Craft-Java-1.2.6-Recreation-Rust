@@ -480,10 +480,14 @@ impl TextureAtlas {
             pixel_y,
             pixel_width: self.tile_width,
             pixel_height: self.tile_height,
-            u_min: pixel_x as f32 / self.texture.width as f32,
-            v_min: pixel_y as f32 / self.texture.height as f32,
-            u_max: (pixel_x + self.tile_width) as f32 / self.texture.width as f32,
-            v_max: (pixel_y + self.tile_height) as f32 / self.texture.height as f32,
+            // Keep sampling half a texel inside the cell. With GL_NEAREST this
+            // prevents exact edge coordinates from selecting a neighbouring block tile.
+            u_min: (pixel_x as f32 + 0.5) / self.texture.width as f32,
+            v_min: (pixel_y as f32 + 0.5) / self.texture.height as f32,
+            u_max: (pixel_x as f32 + self.tile_width as f32 - 0.5)
+                / self.texture.width as f32,
+            v_max: (pixel_y as f32 + self.tile_height as f32 - 0.5)
+                / self.texture.height as f32,
         })
     }
 }
@@ -574,11 +578,15 @@ mod tests {
         assert_eq!(atlas.rows(), 16);
         assert_eq!(atlas.tile_count(), 256);
 
+        let first = atlas.tile_uv(0).expect("first atlas tile exists");
+        assert_eq!(first.u_min, 0.5 / 256.0);
+        assert_eq!(first.v_min, 0.5 / 256.0);
+
         let last = atlas.tile_uv(255).expect("last atlas tile exists");
         assert_eq!(last.pixel_x, 240);
         assert_eq!(last.pixel_y, 240);
-        assert_eq!(last.u_max, 1.0);
-        assert_eq!(last.v_max, 1.0);
+        assert_eq!(last.u_max, 255.5 / 256.0);
+        assert_eq!(last.v_max, 255.5 / 256.0);
     }
 
     #[test]
