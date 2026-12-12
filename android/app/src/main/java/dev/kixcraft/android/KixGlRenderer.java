@@ -141,12 +141,13 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
     }
 
     private void queueChunkMesh(long key) {
-        if (activeChunkKeys.contains(key)
-                && !gpuChunkMeshes.containsKey(key)
-                || activeChunkKeys.contains(key) && chunkRevisions.getOrDefault(key, 0) > 0) {
-            if (pendingChunkKeys.add(key)) {
-                pendingChunkMeshes.addLast(key);
-            }
+        if (!activeChunkKeys.contains(key)) {
+            return;
+        }
+        boolean missingMesh = !gpuChunkMeshes.containsKey(key);
+        boolean dirtyMesh = chunkRevisions.getOrDefault(key, 0) > 0;
+        if ((missingMesh || dirtyMesh) && pendingChunkKeys.add(key)) {
+            pendingChunkMeshes.addLast(key);
         }
     }
 
