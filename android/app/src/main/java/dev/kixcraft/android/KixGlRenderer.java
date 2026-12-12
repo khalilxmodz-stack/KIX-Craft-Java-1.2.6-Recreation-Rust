@@ -18,6 +18,8 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
@@ -58,6 +60,14 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
     private final ArrayDeque<Long> pendingChunkMeshes = new ArrayDeque<>();
     private final Set<Long> pendingChunkKeys = new HashSet<>();
     private final Set<Long> activeChunkKeys = new HashSet<>();
+    private final ExecutorService meshExecutor = Executors.newSingleThreadExecutor(task -> {
+        Thread thread = new Thread(task, "KixCraft-MeshBuilder");
+        thread.setPriority(Thread.NORM_PRIORITY - 1);
+        return thread;
+    });
+    private volatile MeshBuildResult completedMesh;
+    private boolean meshBuildInFlight;
+    private int meshGeneration;
     private volatile TextView fpsView;
     private long fpsWindowStartNanos;
     private int fpsFrameCount;
@@ -94,6 +104,10 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         fpsView = view;
     }
 
+    void shutdown() {
+        meshExecutor.shutdownNow();
+    }
+
     boolean breakTargetedBlock() {
         boolean changed = NativeWorld.nativeBreakBlock();
         if (changed) rebuildAllChunkMeshes();
@@ -115,6 +129,8 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         pendingChunkMeshes.clear();
         pendingChunkKeys.clear();
         activeChunkKeys.clear();
+        meshGeneration++;
+        completedMesh = null;
         int[] positions = NativeWorld.nativeGetChunkPositions();
         if (positions != null) refreshChunkMeshes(positions);
     }
@@ -181,6 +197,8 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         pendingChunkMeshes.clear();
         pendingChunkKeys.clear();
         activeChunkKeys.clear();
+        meshGeneration++;
+        completedMesh = null;
 
         if (!worldReady) {
             worldReady = NativeWorld.nativeCreateWorld(savePath, WORLD_SEED, CHUNK_RADIUS);
@@ -236,7 +254,8 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         }
 
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
-        buildNextChunkMesh();
+        uploadCompletedChunkMesh();
+        scheduleNextChunkMesh();
 
         float yawRadians = (float) Math.toRadians(yaw);
         float pitchRadians = (float) Math.toRadians(pitch);
@@ -334,28 +353,70 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
     }
 
-    private void buildNextChunkMesh() {
-        Long queuedKey = pendingChunkMeshes.pollFirst();
-        if (queuedKey == null) {
+    private void scheduleNextChunkMesh() {
+        if (meshBuildInFlight) {
             return;
         }
 
-        long key = queuedKey;
-        pendingChunkKeys.remove(key);
-        if (!activeChunkKeys.contains(key) || gpuChunkMeshes.containsKey(key)) {
+        while (!pendingChunkMeshes.isEmpty()) {
+            long key = pendingChunkMeshes.removeFirst();
+            pendingChunkKeys.remove(key);
+            if (!activeChunkKeys.contains(key) || gpuChunkMeshes.containsKey(key)) {
+                continue;
+            }
+
+            int chunkX = (int) (key >> 32);
+            int chunkZ = (int) key;
+            int generation = meshGeneration;
+            meshBuildInFlight = true;
+
+            // The JNI mesh builder runs on a worker. It snapshots the native chunk data,
+            // then releases the world mutex before doing CPU work so 20 Hz player ticks
+            // and OpenGL frames are not blocked by mesh generation.
+            meshExecutor.execute(() -> {
+                float[] vertices = null;
+                RuntimeException failure = null;
+                try {
+                    vertices = NativeWorld.nativeBuildChunkMesh(chunkX, chunkZ);
+                } catch (RuntimeException exception) {
+                    failure = exception;
+                }
+                completedMesh = new MeshBuildResult(key, generation, vertices, failure);
+            });
+            return;
+        }
+    }
+
+    private void uploadCompletedChunkMesh() {
+        MeshBuildResult result = completedMesh;
+        if (result == null) {
             return;
         }
 
-        int chunkX = (int) (key >> 32);
-        int chunkZ = (int) key;
-        float[] vertices = NativeWorld.nativeBuildChunkMesh(chunkX, chunkZ);
+        completedMesh = null;
+        meshBuildInFlight = false;
+
+        if (result.generation != meshGeneration
+                || !activeChunkKeys.contains(result.key)
+                || gpuChunkMeshes.containsKey(result.key)) {
+            return;
+        }
+        if (result.failure != null) {
+            android.util.Log.e("KIX-Craft", "Chunk mesh build failed", result.failure);
+            return;
+        }
+
+        float[] vertices = result.vertices;
         if (vertices == null || vertices.length == 0) {
             return;
         }
         if (vertices.length % FLOATS_PER_VERTEX != 0) {
-            throw new IllegalStateException("Rust returned a malformed chunk mesh");
+            android.util.Log.e("KIX-Craft", "Rust returned a malformed chunk mesh");
+            return;
         }
 
+        int chunkX = (int) (result.key >> 32);
+        int chunkZ = (int) result.key;
         int[] buffer = new int[1];
         GLES20.glGenBuffers(1, buffer, 0);
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, buffer[0]);
@@ -367,7 +428,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, vertices.length * 4,
                 vertexBuffer, GLES20.GL_STATIC_DRAW);
 
-        gpuChunkMeshes.put(key, new ChunkGpuMesh(
+        gpuChunkMeshes.put(result.key, new ChunkGpuMesh(
                 buffer[0], vertices.length / FLOATS_PER_VERTEX, chunkX, chunkZ));
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
     }
@@ -572,6 +633,20 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
                 0, 0, 1, 0,
                 0, 0, 0, 1
         };
+    }
+
+    private static final class MeshBuildResult {
+        final long key;
+        final int generation;
+        final float[] vertices;
+        final RuntimeException failure;
+
+        MeshBuildResult(long key, int generation, float[] vertices, RuntimeException failure) {
+            this.key = key;
+            this.generation = generation;
+            this.vertices = vertices;
+            this.failure = failure;
+        }
     }
 
     private static final class ChunkGpuMesh {
