@@ -222,7 +222,7 @@ final class BlockInventory {
                 new Item(84, 74, "Jukebox", 64),
                 new Item(19, 48, "Sponge", 64),
                 new Item(7, 17, "Bedrock", 64),
-                new Item(50, 80, "Torch", 64)
+                new Item(47, 35, "Bookshelf", 64)
         };
         System.arraycopy(defaults, 0, slots, 0, Math.min(defaults.length, slots.length));
     }
