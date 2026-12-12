@@ -824,7 +824,7 @@ impl WorldGenerator {
         for _ in 0..tree_count.max(0) {
             let x = origin_x + random.next_int(16) as i32 + 8;
             let z = origin_z + random.next_int(16) as i32 + 8;
-            let y = surface_air_height(chunk, position, x, z);
+            let y = surface_air_height(world, x, z);
             if use_big_tree {
                 // The Alpha big-tree feature seeds its private Random with exactly
                 // one nextLong from the population stream. Its shape port follows next.
@@ -853,7 +853,7 @@ impl WorldGenerator {
             let y = random.next_int(128) as i32;
             let z = origin_z + random.next_int(16) as i32 + 8;
             scatter_alpha_flower(
-                chunk,
+                world,
                 position,
                 &mut random,
                 x,
@@ -911,7 +911,7 @@ impl WorldGenerator {
     }
 }
 
-fn surface_air_height(chunk: &Chunk, position: ChunkPos, x: i32, z: i32) -> i32 {
+fn surface_air_height(world: &World, x: i32, z: i32) -> i32 {
     (1..WORLD_HEIGHT as i32)
         .rev()
         .find(|&y| {
@@ -925,7 +925,7 @@ fn surface_air_height(chunk: &Chunk, position: ChunkPos, x: i32, z: i32) -> i32 
 /// before all validation, exactly as in the original feature's generate method.
 fn grow_alpha_oak_tree(
     world: &mut World,
-    position: ChunkPos,
+    _position: ChunkPos,
     random: &mut JavaRandom,
     x: i32,
     y: i32,
@@ -994,7 +994,7 @@ fn grow_alpha_oak_tree(
 
 fn scatter_alpha_flower(
     world: &mut World,
-    position: ChunkPos,
+    _position: ChunkPos,
     random: &mut JavaRandom,
     center_x: i32,
     center_y: i32,
@@ -1018,7 +1018,7 @@ fn scatter_alpha_flower(
 
 fn scatter_alpha_reeds(
     world: &mut World,
-    position: ChunkPos,
+    _position: ChunkPos,
     random: &mut JavaRandom,
     center_x: i32,
     center_y: i32,
@@ -1057,7 +1057,7 @@ fn scatter_alpha_reeds(
 
 fn scatter_alpha_pumpkin(
     world: &mut World,
-    position: ChunkPos,
+    _position: ChunkPos,
     random: &mut JavaRandom,
     center_x: i32,
     center_y: i32,
@@ -1079,7 +1079,7 @@ fn scatter_alpha_pumpkin(
 
 fn scatter_alpha_snow(
     world: &mut World,
-    position: ChunkPos,
+    _position: ChunkPos,
     random: &mut JavaRandom,
     center_x: i32,
     center_y: i32,
@@ -1110,7 +1110,7 @@ fn scatter_alpha_snow(
 
 fn place_alpha_spring(
     world: &mut World,
-    position: ChunkPos,
+    _position: ChunkPos,
     x: i32,
     y: i32,
     z: i32,
@@ -1191,7 +1191,7 @@ fn lerp(start: f64, end: f64, amount: f64) -> f64 {
 #[allow(clippy::too_many_arguments)]
 fn carve_lake(
     world: &mut World,
-    position: ChunkPos,
+    _position: ChunkPos,
     random: &mut JavaRandom,
     center_x: i32,
     center_y: i32,
@@ -1241,9 +1241,8 @@ fn carve_lake(
                 if !boundary {
                     continue;
                 }
-                let existing = block_at(
-                    chunk,
-                    position,
+                let existing = block_at_world(
+                    world,
                     origin_x + x as i32,
                     origin_y + y as i32,
                     origin_z + z as i32,
@@ -1270,9 +1269,8 @@ fn carve_lake(
                 if !(1..WORLD_HEIGHT as i32).contains(&world_y) {
                     continue;
                 }
-                set_global(
-                    chunk,
-                    position,
+                set_global_world(
+                    world,
                     world_x,
                     world_y,
                     world_z,
@@ -1299,9 +1297,8 @@ fn carve_lake(
                         block_at_world(world, world_x, above_y, world_z).light_opacity() == 0
                     });
                     if sky_visible {
-                        set_global(
-                            chunk,
-                            position,
+                        set_global_world(
+                            world,
                             world_x,
                             world_y - 1,
                             world_z,
@@ -1348,7 +1345,7 @@ fn consume_dungeon_loot(random: &mut JavaRandom) {
 
 fn carve_dungeon(
     world: &mut World,
-    position: ChunkPos,
+    _position: ChunkPos,
     random: &mut JavaRandom,
     center_x: i32,
     center_y: i32,
@@ -1441,9 +1438,8 @@ fn carve_dungeon(
         }
     }
     let _spawner_mob = random.next_int(4);
-    set_global(
-        chunk,
-        position,
+    set_global_world(
+        world,
         center_x,
         center_y,
         center_z,
@@ -1454,7 +1450,7 @@ fn carve_dungeon(
 
 fn carve_clay(
     world: &mut World,
-    position: ChunkPos,
+    _position: ChunkPos,
     random: &mut JavaRandom,
     center_x: i32,
     center_y: i32,
@@ -1503,7 +1499,7 @@ fn carve_clay(
 #[allow(clippy::too_many_arguments)]
 fn carve_ore_vein(
     world: &mut World,
-    position: ChunkPos,
+    _position: ChunkPos,
     random: &mut JavaRandom,
     start_x: i32,
     start_y: i32,
