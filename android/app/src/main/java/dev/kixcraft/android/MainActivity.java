@@ -2,6 +2,7 @@ package dev.kixcraft.android;
 
 import android.app.Activity;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.opengl.GLSurfaceView;
 import android.os.Bundle;
 import android.view.GestureDetector;
@@ -80,7 +81,7 @@ public final class MainActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT));
 
         TextView overlay = new TextView(this);
-        overlay.setText("KIX CRAFT  |  RUST WORLD + LEGACY SAVE\nHold arrows: move  •  Jump: jump  •  Drag: look  •  Pinch: camera");
+        overlay.setText("KIX CRAFT  |  ALPHA WORLD\nLeft: move  •  Right: jump / break / place  •  Drag: look  •  Pinch: zoom");
         overlay.setTextColor(Color.WHITE);
         overlay.setTextSize(12.0f);
         overlay.setPadding(14, 10, 14, 10);
@@ -106,10 +107,27 @@ public final class MainActivity extends Activity {
         root.addView(fpsView, fpsParams);
         renderer.setFpsView(fpsView);
 
-        LinearLayout controls = new LinearLayout(this);
-        controls.setGravity(Gravity.CENTER_VERTICAL);
-        controls.addView(createMovementPad());
-        controls.addView(createJumpButton());
+        TextView crosshair = new TextView(this);
+        crosshair.setText("+");
+        crosshair.setTextColor(0xDDFFFFFF);
+        crosshair.setTextSize(23.0f);
+        crosshair.setShadowLayer(2.0f, 1.0f, 1.0f, Color.BLACK);
+        FrameLayout.LayoutParams crosshairParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER);
+        root.addView(crosshair, crosshairParams);
+
+        FrameLayout.LayoutParams movementParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.START);
+        movementParams.setMargins(dp(16), dp(12), dp(12), dp(18));
+        root.addView(createMovementPad(), movementParams);
+
+        LinearLayout rightControls = new LinearLayout(this);
+        rightControls.setGravity(Gravity.CENTER_VERTICAL);
+        rightControls.addView(createJumpButton());
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.VERTICAL);
         actions.setGravity(Gravity.CENTER);
@@ -117,13 +135,14 @@ public final class MainActivity extends Activity {
                 () -> glSurfaceView.queueEvent(() -> renderer.breakTargetedBlock())));
         actions.addView(createActionButton("PLACE",
                 () -> glSurfaceView.queueEvent(() -> renderer.placeTargetedBlock())));
-        controls.addView(actions);
-        FrameLayout.LayoutParams controlsParams = new FrameLayout.LayoutParams(
+        rightControls.addView(actions);
+
+        FrameLayout.LayoutParams rightParams = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM | Gravity.END);
-        controlsParams.setMargins(12, 12, 14, 18);
-        root.addView(controls, controlsParams);
+        rightParams.setMargins(dp(12), dp(12), dp(16), dp(18));
+        root.addView(rightControls, rightParams);
 
         setContentView(root);
     }
@@ -132,8 +151,8 @@ public final class MainActivity extends Activity {
         LinearLayout pad = new LinearLayout(this);
         pad.setOrientation(LinearLayout.VERTICAL);
         pad.setGravity(Gravity.CENTER);
-        pad.setBackgroundColor(0x660B1724);
-        pad.setPadding(5, 5, 5, 5);
+        pad.setBackground(roundedBackground(0x66203344, 0x887F9BAD));
+        pad.setPadding(dp(5), dp(5), dp(5), dp(5));
 
         LinearLayout middle = new LinearLayout(this);
         middle.setOrientation(LinearLayout.HORIZONTAL);
@@ -151,10 +170,13 @@ public final class MainActivity extends Activity {
         button.setText("JUMP");
         button.setAllCaps(false);
         button.setTextSize(14.0f);
-        button.setMinWidth(76);
-        button.setMinimumWidth(76);
-        button.setMinHeight(60);
-        button.setMinimumHeight(60);
+        button.setMinWidth(dp(88));
+        button.setMinimumWidth(dp(88));
+        button.setMinHeight(dp(64));
+        button.setMinimumHeight(dp(64));
+        button.setTextColor(Color.WHITE);
+        button.setBackground(roundedBackground(0xDD176B8A, 0xCCBDEBFA));
+        button.setPadding(dp(10), dp(6), dp(10), dp(6));
         final int[] activePointerId = {-1};
         button.setOnTouchListener((view, event) -> {
             int action = event.getActionMasked();
@@ -193,12 +215,14 @@ public final class MainActivity extends Activity {
         Button button = new Button(this);
         button.setText(label);
         button.setAllCaps(false);
-        button.setTextSize(16.0f);
-        button.setMinWidth(58);
-        button.setMinimumWidth(58);
-        button.setMinHeight(52);
-        button.setMinimumHeight(52);
-        button.setPadding(4, 0, 4, 0);
+        button.setTextSize(19.0f);
+        button.setMinWidth(dp(64));
+        button.setMinimumWidth(dp(64));
+        button.setMinHeight(dp(54));
+        button.setMinimumHeight(dp(54));
+        button.setTextColor(Color.WHITE);
+        button.setBackground(roundedBackground(0xCC263C4D, 0x99C5D5E0));
+        button.setPadding(dp(5), 0, dp(5), 0);
         final int[] activePointerId = {-1};
         button.setOnTouchListener((view, event) -> {
             int action = event.getActionMasked();
@@ -250,16 +274,31 @@ public final class MainActivity extends Activity {
         button.setText(label);
         button.setAllCaps(false);
         button.setTextSize(12.0f);
-        button.setMinWidth(76);
-        button.setMinimumWidth(76);
-        button.setMinHeight(52);
-        button.setMinimumHeight(52);
+        button.setMinWidth(dp(78));
+        button.setMinimumWidth(dp(78));
+        button.setMinHeight(dp(54));
+        button.setMinimumHeight(dp(54));
+        button.setTextColor(Color.WHITE);
+        button.setBackground(roundedBackground(0xCC344B5C, 0x99C5D5E0));
+        button.setPadding(dp(8), dp(4), dp(8), dp(4));
         button.setOnClickListener(view -> {
             view.setAlpha(0.78f);
             view.postDelayed(() -> view.setAlpha(1.0f), 100);
             action.run();
         });
         return button;
+    }
+
+    private int dp(float value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private GradientDrawable roundedBackground(int fillColor, int strokeColor) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(fillColor);
+        drawable.setCornerRadius(dp(12));
+        drawable.setStroke(dp(1), strokeColor);
+        return drawable;
     }
 
     private void publishMovement() {
