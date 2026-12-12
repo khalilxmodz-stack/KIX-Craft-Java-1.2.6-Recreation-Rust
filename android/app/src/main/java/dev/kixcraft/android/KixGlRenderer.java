@@ -140,8 +140,13 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
     private int playerItemBuffer;
     private int droppedItemBuffer;
     private int mobModelBuffer;
-    private int mobFurBuffer;
-    private int mobAtlasTextureId;
+    private final int[] mobTextureIds = new int[16];
+    private static final String[] MOB_TEXTURE_FILES = {
+            "sheep.png", "sheep_fur.png", "pig.png", "cow.png",
+            "chicken.png", "creeper.png", "zombie.png", "skeleton.png",
+            "spider.png", "spider_eyes.png", "slime.png", "ghast.png",
+            "ghast_fire.png", "pigzombie.png", "pigman.png", "char.png"
+    };
     private FloatBuffer chunkUploadBuffer;
     private int chunkUploadCapacity;
     private FloatBuffer dynamicUploadBuffer;
@@ -579,9 +584,9 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
 
     private float[] mobPixelRect(int textureSlot, int x, int y, int width, int height) {
         return new float[] {
-                (textureSlot * 64.0f + x + 0.5f) / 1024.0f,
+                (x + 0.5f) / 64.0f,
                 (y + 0.5f) / 32.0f,
-                (textureSlot * 64.0f + x + width - 0.5f) / 1024.0f,
+                (x + width - 0.5f) / 64.0f,
                 (y + height - 0.5f) / 32.0f
         };
     }
@@ -838,10 +843,8 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         if (mobEntities.isEmpty()) {
             return;
         }
-        FloatBuilder body = new FloatBuilder();
-        FloatBuilder fur = new FloatBuilder();
+        FloatBuilder[] meshes = new FloatBuilder[mobTextureIds.length];
         float maxDistanceSquared = fogEndDistance * fogEndDistance;
-        int visible = 0;
         for (MobEntity mob : mobEntities) {
             float dx = mob.x - cameraX;
             float dy = mob.y + 0.8f - cameraY;
@@ -849,25 +852,30 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
             if (dx * dx + dy * dy + dz * dz > maxDistanceSquared) {
                 continue;
             }
-            visible++;
-            appendMobModel(body, mob);
+            int textureSlot = mob.kind.textureSlot;
+            if (meshes[textureSlot] == null) {
+                meshes[textureSlot] = new FloatBuilder();
+            }
+            appendMobModel(meshes[textureSlot], mob);
             if (mob.kind == MobKind.SHEEP) {
-                appendSheepModel(fur, mob, true);
+                if (meshes[1] == null) {
+                    meshes[1] = new FloatBuilder();
+                }
+                appendSheepModel(meshes[1], mob, true);
             }
         }
-        if (visible == 0) {
-            return;
-        }
-        float[] bodyVertices = body.toArray();
-        uploadVertices(mobModelBuffer, bodyVertices, GLES20.GL_DYNAMIC_DRAW);
-        drawBuffer(mobModelBuffer, bodyVertices.length / FLOATS_PER_VERTEX,
-                mobAtlasTextureId, mvp, cameraX, cameraY, cameraZ,
-                fogStartDistance, fogEndDistance);
-        float[] furVertices = fur.toArray();
-        if (furVertices.length > 0) {
-            uploadVertices(mobFurBuffer, furVertices, GLES20.GL_DYNAMIC_DRAW);
-            drawBuffer(mobFurBuffer, furVertices.length / FLOATS_PER_VERTEX,
-                    mobAtlasTextureId, mvp, cameraX, cameraY, cameraZ,
+        for (int textureSlot = 0; textureSlot < meshes.length; textureSlot++) {
+            FloatBuilder mesh = meshes[textureSlot];
+            if (mesh == null || mobTextureIds[textureSlot] == 0) {
+                continue;
+            }
+            float[] vertices = mesh.toArray();
+            if (vertices.length == 0) {
+                continue;
+            }
+            uploadVertices(mobModelBuffer, vertices, GLES20.GL_DYNAMIC_DRAW);
+            drawBuffer(mobModelBuffer, vertices.length / FLOATS_PER_VERTEX,
+                    mobTextureIds[textureSlot], mvp, cameraX, cameraY, cameraZ,
                     fogStartDistance, fogEndDistance);
         }
     }
@@ -1025,13 +1033,14 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
 
         textureId = loadAtlasTexture();
         skinTextureId = loadTextureAsset("char.png", 64, 32);
-        mobAtlasTextureId = loadTextureAsset("alpha_mobs.png", 1024, 32);
+        for (int index = 0; index < MOB_TEXTURE_FILES.length; index++) {
+            mobTextureIds[index] = loadTextureAsset(MOB_TEXTURE_FILES[index], 64, 32);
+        }
         playerModelBuffer = createArrayBuffer();
         heldBlockBuffer = createArrayBuffer();
         playerItemBuffer = createArrayBuffer();
         droppedItemBuffer = createArrayBuffer();
         mobModelBuffer = createArrayBuffer();
-        mobFurBuffer = createArrayBuffer();
         float[] blockVertices = buildClipBlock(selectedBlockTile);
         heldBlockVertexCount = blockVertices.length / FLOATS_PER_VERTEX;
         uploadVertices(heldBlockBuffer, blockVertices, GLES20.GL_STATIC_DRAW);
