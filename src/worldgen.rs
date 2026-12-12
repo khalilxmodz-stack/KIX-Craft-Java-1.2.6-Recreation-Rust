@@ -869,9 +869,8 @@ impl WorldGenerator {
             scatter_alpha_flower(world, position, &mut random, x, y, z, BlockId::RED_MUSHROOM);
         }
 
-        // Reeds, pumpkin and biome snow are kept in the Alpha order; their feature
-        // placement is confined to the currently generated chunk until cross-chunk
-        // world staging is introduced.
+        // Reeds, pumpkin and biome snow follow the Alpha population order. Their
+        // writes use the shared world so neighbouring chunks receive edge features.
         for _ in 0..10 {
             let x = origin_x + random.next_int(16) as i32 + 8;
             let y = random.next_int(128) as i32;
@@ -1617,6 +1616,22 @@ mod tests {
             world.get_block(BlockPos::new(16, 40, 7)),
             Some(BlockId::LOG)
         );
+    }
+
+    #[test]
+    fn generated_area_prepares_neighbouring_population_chunks() {
+        let generator = WorldGenerator::new(20261212);
+        let center = ChunkPos::new(0, 0);
+        let area = generator.generate_area(center, 1);
+        assert_eq!(area.loaded_chunk_count(), 9);
+        for position in [
+            ChunkPos::new(-1, -1),
+            ChunkPos::new(-1, 0),
+            ChunkPos::new(0, 1),
+            ChunkPos::new(1, 1),
+        ] {
+            assert!(area.get_chunk(position).is_some());
+        }
     }
 
     #[test]

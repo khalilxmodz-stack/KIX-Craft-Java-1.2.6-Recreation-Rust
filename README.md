@@ -27,8 +27,9 @@ The Rust generator now contains an independent port of the main Alpha terrain an
 - Population order for water/lava lakes, eight dungeon attempts, ten clay attempts and the dirt/gravel/coal/iron/gold/redstone/diamond deposits with the reference attempt counts and vertical ranges. Dungeon chest loot and spawner selection also consume their Random draws.
 - Replaced the earlier per-column hash tree scatter with Alpha's population-chunk tree-density calculation, biome-dependent tree counts, and the shared JavaRandom stream. Ordinary oak trees follow the reference height, clearance, canopy and trunk rules.
 - Added the ordered later population passes for dandelions, roses, mushrooms, reeds, pumpkins, desert snow attempts, and water/lava springs.
+- Population runs over a shared, one-chunk padded world region. Lake, dungeon, clay, ore, ordinary-tree, flower, reed, pumpkin, snow and spring writes now resolve in world coordinates and can update loaded neighbouring chunks. Android area loading uses this shared generation path rather than generating every requested chunk in isolation.
 
-Exact parity is not claimed yet. The large-tree geometry is not yet ported (its parent Random seed draw is preserved), feature writes are still clipped to the source chunk instead of being staged across neighbouring chunks, and the final snow-cover pass, exact TrigLookup rounding in every algorithm, and differential comparisons over known Alpha seeds remain open.
+Exact parity is not claimed yet. Big-tree geometry is not yet ported (the parent Random seed draw is preserved), the final biome snow-cover pass and several specialized feature rules remain incomplete, and exact comparison against original Alpha 1.2.6 output for known seeds is still required.
 
 ## Metadata, block shapes and lighting
 

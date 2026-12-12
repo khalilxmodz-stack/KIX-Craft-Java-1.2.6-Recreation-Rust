@@ -86,6 +86,9 @@ impl WorldSession {
         let min_z = center.z.saturating_sub(self.radius);
         let max_z = center.z.saturating_add(self.radius);
 
+        // Generate the requested square as one population region. Its one-chunk
+        // staging border lets trees, lakes, ores and dungeons reach adjacent chunks.
+        let mut generated = self.generator.generate_area(center, self.radius);
         for x in min_x..=max_x {
             for z in min_z..=max_z {
                 let position = ChunkPos::new(x, z);
@@ -94,7 +97,9 @@ impl WorldSession {
                 }
                 let chunk = match self.store.load_chunk(position).map_err(|e| e.to_string())? {
                     Some(stored) => stored.chunk,
-                    None => self.generator.generate_chunk(position),
+                    None => generated
+                        .remove_chunk(position)
+                        .ok_or_else(|| format!("generated area is missing chunk {position:?}"))?,
                 };
                 self.world.insert_chunk(chunk);
             }
