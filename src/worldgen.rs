@@ -816,16 +816,20 @@ impl WorldGenerator {
             let y = random.next_int(128) as i32;
             let z = origin_z + random.next_int(16) as i32 + 8;
             scatter_alpha_flower(
-                chunk, position, &mut random, x, y, z, BlockId::BROWN_MUSHROOM,
+                chunk,
+                position,
+                &mut random,
+                x,
+                y,
+                z,
+                BlockId::BROWN_MUSHROOM,
             );
         }
         if random.next_int(8) == 0 {
             let x = origin_x + random.next_int(16) as i32 + 8;
             let y = random.next_int(128) as i32;
             let z = origin_z + random.next_int(16) as i32 + 8;
-            scatter_alpha_flower(
-                chunk, position, &mut random, x, y, z, BlockId::RED_MUSHROOM,
-            );
+            scatter_alpha_flower(chunk, position, &mut random, x, y, z, BlockId::RED_MUSHROOM);
         }
 
         // Reeds, pumpkin and biome snow are kept in the Alpha order; their feature
@@ -924,13 +928,15 @@ fn grow_alpha_oak_tree(
         let radius = 1 - offset / 2;
         for leaf_x in x - radius..=x + radius {
             for leaf_z in z - radius..=z + radius {
-                let is_corner = (leaf_x - x).abs() == radius
-                    && (leaf_z - z).abs() == radius;
+                let is_corner = (leaf_x - x).abs() == radius && (leaf_z - z).abs() == radius;
                 if is_corner && offset != 0 && random.next_int(2) == 0 {
                     continue;
                 }
                 let existing = block_at(chunk, position, leaf_x, leaf_y, leaf_z);
-                if existing.is_air() || existing == BlockId::LEAVES || !existing.is_solid_for_player() {
+                if existing.is_air()
+                    || existing == BlockId::LEAVES
+                    || !existing.is_solid_for_player()
+                {
                     set_global(chunk, position, leaf_x, leaf_y, leaf_z, BlockId::LEAVES);
                 }
             }
@@ -1089,7 +1095,10 @@ fn place_alpha_spring(
         block_at(chunk, position, x, y, z - 1),
         block_at(chunk, position, x, y, z + 1),
     ];
-    let stone_count = sides.iter().filter(|block| **block == BlockId::STONE).count();
+    let stone_count = sides
+        .iter()
+        .filter(|block| **block == BlockId::STONE)
+        .count();
     let air_count = sides.iter().filter(|block| **block == BlockId::AIR).count();
     if stone_count == 3 && air_count == 1 {
         set_global(chunk, position, x, y, z, fluid);
@@ -1549,17 +1558,20 @@ mod tests {
         }
         let mut random = crate::rng::JavaRandom::new(42);
         assert!(super::grow_alpha_oak_tree(
-            &mut chunk, position, &mut random, 8, 64, 8,
+            &mut chunk,
+            position,
+            &mut random,
+            8,
+            64,
+            8,
         ));
         assert_eq!(
             chunk.get_block(LocalBlockPos::new(8, 64, 8).unwrap()),
             BlockId::LOG
         );
-        assert!(
-            (0..16).any(|x| (0..16).any(|z| {
-                chunk.get_block(LocalBlockPos::new(x, 68, z).unwrap()) == BlockId::LEAVES
-            }))
-        );
+        assert!((0..16).any(|x| (0..16).any(|z| {
+            chunk.get_block(LocalBlockPos::new(x, 68, z).unwrap()) == BlockId::LEAVES
+        })));
     }
 
     #[test]
