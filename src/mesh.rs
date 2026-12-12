@@ -697,9 +697,11 @@ fn append_crossed_plant(
         [region.u_max, region.v_max],
     ];
     let shade = ((230_u16 * u16::from(light_level)) / 15) as u8;
+    // The GLES renderer disables face culling, so each crossed plane is already
+    // visible from both sides. Emitting a reversed duplicate causes overdraw and depth
+    // conflicts through transparent flower pixels.
     for plane in planes {
         append_quad(mesh, plane, [0, 0, 0], shade, tint, uv, false);
-        append_quad(mesh, plane, [0, 0, 0], shade, tint, uv, true);
     }
 }
 
@@ -967,7 +969,7 @@ mod tests {
     }
 
     #[test]
-    fn crossed_plant_mesh_uses_two_double_sided_planes() {
+    fn crossed_plant_mesh_uses_two_visible_planes_without_duplicate_faces() {
         let atlas = block_atlas();
         let mut chunk = Chunk::new(ChunkPos::new(0, 0));
         let mut textures = BlockTextureMap::new(0);
@@ -975,7 +977,7 @@ mod tests {
         chunk.set_block(LocalBlockPos::new(2, 30, 3).unwrap(), BlockId::DANDELION);
         let mesh = build_chunk_mesh(ChunkPos::new(0, 0), &chunk, &atlas, &textures)
             .expect("plant model builds");
-        assert_eq!(mesh.vertex_count(), 24);
+        assert_eq!(mesh.vertex_count(), 12);
         assert_eq!(mesh.visible_faces, 4);
         assert!(mesh
             .vertices
