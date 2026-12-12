@@ -1012,11 +1012,12 @@ mod tests {
             build_chunk_mesh(ChunkPos::new(0, 0), &chunk, &atlas, &textures).expect("mesh builds");
         let packed = mesh.to_interleaved_f32();
 
-        assert_eq!(packed.len(), mesh.vertex_count() * 6);
-        assert_eq!(packed.len(), 36 * 6);
+        assert_eq!(packed.len(), mesh.vertex_count() * 9);
+        assert_eq!(packed.len(), 36 * 9);
         assert_eq!(packed[0], mesh.vertices[0].position[0]);
         assert_eq!(packed[3], mesh.vertices[0].uv[0]);
         assert_eq!(packed[5], 1.0);
+        assert_eq!(&packed[6..9], &[1.0, 1.0, 1.0]);
     }
 
     #[test]
