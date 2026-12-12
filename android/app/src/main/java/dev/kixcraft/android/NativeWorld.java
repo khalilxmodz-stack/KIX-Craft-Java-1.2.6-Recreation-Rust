@@ -27,7 +27,7 @@ final class NativeWorld {
     /** Returns the support surface under a dropped block item, or -1 when absent. */
     static native float nativeGetDropCollisionTop(float x, float y, float z);
 
-    /** State order: x, feetY, z, yaw, pitch, onGround, motionX, motionY, motionZ. */
+    /** First 9 values: player state; remaining values are changed chunk X/Z pairs from water ticks. */
     /** Alpha world time in 20 Hz ticks, persisted in level.dat. */
     static native long nativeGetWorldTime();
 
@@ -46,6 +46,19 @@ final class NativeWorld {
 
     /** Places the selected Alpha block ID and returns chunk coordinates to remesh. */
     static native int[] nativePlaceBlock(int blockId);
+
+    /** Current player health on the Alpha 0..20 scale. */
+    static native float nativeGetPlayerHealth();
+
+    /** Targeted block data: block ID, world X, Y and Z; empty when no block is targeted. */
+    static native int[] nativeGetTargetedBlockInfo();
+
+    /** Reads 27 chest slots as 27 triples: block ID, count and atlas tile. */
+    static native int[] nativeGetChestSlots(int x, int y, int z);
+
+    /** Writes one chest slot and persists it in the world's level metadata. */
+    static native boolean nativeSetChestSlot(
+            int x, int y, int z, int slot, int itemId, int count, int tile);
 
     /** Flushes active chunks and the legacy level.dat metadata to disk. */
     static native boolean nativeSaveWorld();
