@@ -369,7 +369,9 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
                         continue;
                     }
                     long key = chunkKey(currentChunkX + dx, currentChunkZ + dz);
-                    if (activeChunkKeys.contains(key) && !gpuChunkMeshes.containsKey(key)) {
+                    if (activeChunkKeys.contains(key)
+                            && (!gpuChunkMeshes.containsKey(key)
+                                    || chunkRevisions.getOrDefault(key, 0) > 0)) {
                         queueChunkMesh(key);
                     }
                 }
