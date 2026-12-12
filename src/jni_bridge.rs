@@ -1047,6 +1047,45 @@ mod player_tag_tests {
     }
 
     #[test]
+    fn block_edit_marks_only_owning_and_shared_border_chunks_dirty() {
+        use crate::chunk::Chunk;
+        use crate::coordinates::{BlockPos, ChunkPos};
+        use crate::lighting::LightingMap;
+        use crate::storage::{LegacyWorldStore, WorldMetadata};
+        use crate::world::World;
+        use std::path::PathBuf;
+
+        let positions = [
+            ChunkPos::new(0, 0),
+            ChunkPos::new(1, 0),
+            ChunkPos::new(0, 1),
+            ChunkPos::new(1, 1),
+        ];
+        let mut world = World::new();
+        for position in positions {
+            world.insert_chunk(Chunk::new(position));
+        }
+        let session = super::WorldSession {
+            store: LegacyWorldStore::new(PathBuf::new()),
+            metadata: WorldMetadata::new(1234, BlockPos::new(8, 64, 8)),
+            generator: WorldGenerator::new(1234),
+            center: ChunkPos::new(0, 0),
+            radius: 1,
+            world,
+            lighting: LightingMap::new(),
+            world_revision: 0,
+            lighting_revision: 0,
+            player: PlayerPhysics::new(8.5, 64.0, 8.5),
+        };
+
+        let dirty = super::dirty_mesh_chunk_coordinates(&session, BlockPos::new(15, 20, 4));
+        assert_eq!(dirty, vec![0, 0, 1, 0]);
+
+        let interior = super::dirty_mesh_chunk_coordinates(&session, BlockPos::new(8, 20, 8));
+        assert_eq!(interior, vec![0, 0]);
+    }
+
+    #[test]
     fn texture_cells_match_alpha_block_face_definitions() {
         let assets = super::render_assets().expect("embedded render assets load");
         let map = &assets.texture_map;
