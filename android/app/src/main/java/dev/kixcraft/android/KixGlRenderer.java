@@ -863,8 +863,8 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         drawBuffer(mobModelBuffer, bodyVertices.length / FLOATS_PER_VERTEX,
                 mobAtlasTextureId, mvp, cameraX, cameraY, cameraZ,
                 fogStartDistance, fogEndDistance);
-        if (fur.size() > 0) {
-            float[] furVertices = fur.toArray();
+        float[] furVertices = fur.toArray();
+        if (furVertices.length > 0) {
             uploadVertices(mobFurBuffer, furVertices, GLES20.GL_DYNAMIC_DRAW);
             drawBuffer(mobFurBuffer, furVertices.length / FLOATS_PER_VERTEX,
                     mobAtlasTextureId, mvp, cameraX, cameraY, cameraZ,
