@@ -1358,12 +1358,7 @@ fn can_place_alpha_cactus(world: &World, x: i32, y: i32, z: i32) -> bool {
         return false;
     }
 
-    for (neighbor_x, neighbor_z) in [
-        (x - 1, z),
-        (x + 1, z),
-        (x, z - 1),
-        (x, z + 1),
-    ] {
+    for (neighbor_x, neighbor_z) in [(x - 1, z), (x + 1, z), (x, z - 1), (x, z + 1)] {
         if block_at_world(world, neighbor_x, y, neighbor_z).is_solid_for_player() {
             return false;
         }
@@ -1423,9 +1418,7 @@ fn try_place_alpha_snow(world: &mut World, x: i32, z: i32, temperature: f64) -> 
     }
 
     let adjusted_temperature = temperature - f64::from(height - 64) / 64.0 * 0.3;
-    if adjusted_temperature >= 0.5
-        || !block_at_world(world, x, height, z).is_air()
-    {
+    if adjusted_temperature >= 0.5 || !block_at_world(world, x, height, z).is_air() {
         return false;
     }
 
@@ -2086,10 +2079,7 @@ mod tests {
 
         world.set_block(BlockPos::new(5, 63, 5), BlockId::GRASS);
         assert!(!super::try_place_alpha_snow(&mut world, 5, 5, 0.8));
-        assert_eq!(
-            world.get_block(BlockPos::new(5, 64, 5)),
-            Some(BlockId::AIR)
-        );
+        assert_eq!(world.get_block(BlockPos::new(5, 64, 5)), Some(BlockId::AIR));
 
         world.set_block(BlockPos::new(6, 63, 6), BlockId::ICE);
         assert!(!super::try_place_alpha_snow(&mut world, 6, 6, 0.1));
