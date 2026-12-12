@@ -6,7 +6,7 @@
 
     <application
         android:allowBackup="false"
-        android:label="KIX Craft"
+        android:label="RMC"
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
         <activity
