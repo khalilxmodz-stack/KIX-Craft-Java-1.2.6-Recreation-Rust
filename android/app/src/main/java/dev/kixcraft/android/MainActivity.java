@@ -362,4 +362,12 @@ public final class MainActivity extends Activity {
             glSurfaceView.onResume();
         }
     }
+
+    @Override
+    protected void onDestroy() {
+        if (renderer != null) {
+            renderer.shutdown();
+        }
+        super.onDestroy();
+    }
 }
