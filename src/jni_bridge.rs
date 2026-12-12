@@ -282,6 +282,13 @@ fn render_assets() -> Result<&'static RenderAssets, String> {
         map.set(BlockId::DIAMOND_BLOCK, 40);
         map.set(BlockId::FURNACE, 45);
         map.set(BlockId::LIT_FURNACE, 45);
+        map.set(BlockId::CHEST, 26);
+        map.set(BlockId::CRAFTING_TABLE, 59);
+        map.set(BlockId::STONE_PRESSURE_PLATE, 1);
+        map.set(BlockId::WOODEN_PRESSURE_PLATE, 4);
+        map.set(BlockId::STONE_BUTTON, 1);
+        map.set(BlockId::REDSTONE_TORCH_OFF, 115);
+        map.set(BlockId::REDSTONE_TORCH_ON, 99);
         for block in [BlockId::FURNACE, BlockId::LIT_FURNACE] {
             map.set_face(block, BlockFace::Top, 1);
             map.set_face(block, BlockFace::Bottom, 1);
