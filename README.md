@@ -26,12 +26,13 @@ The Rust generator now contains an independent port of the main Alpha terrain an
 - Java 48-bit Random streams; cave source chunks are sampled across a 17×17 neighbourhood and every tunnel path starts its own Random from the source feature stream's nextLong.
 - Population order for water/lava lakes, eight dungeon attempts, ten clay attempts and the dirt/gravel/coal/iron/gold/redstone/diamond deposits with the reference attempt counts and vertical ranges. Dungeon chest loot and spawner selection also consume their Random draws.
 - Replaced the earlier per-column hash tree scatter with Alpha's population-chunk tree-density calculation, biome-dependent tree counts, and the shared JavaRandom stream. Ordinary oak trees and large trees now generate trunks, branches and leaf clusters using private feature Random streams.
-- Added the ordered later population passes for dandelions, roses, mushrooms, reeds, pumpkins, desert snow attempts, and water/lava springs.
+- Added the ordered later population passes for dandelions, roses, mushrooms, reeds, pumpkins, ten cactus-feature calls in deserts, and water/lava springs.
+- Added Alpha's final temperature/altitude snow-cover pass after all population springs; its support check excludes ice as in the original client.
 - Population runs over a shared, one-chunk padded world region. Lake, dungeon, clay, ore, ordinary-tree, large-tree, flower, reed, pumpkin, snow and spring writes resolve in world coordinates and can update neighbouring chunks.
 - Streaming generation overlays already loaded or saved chunks before populating newly generated neighbours. Existing player-built blocks remain authoritative while new edge features can update loaded chunks.
 - Large-tree branch logs store the legacy axis metadata; the mesh resolver uses that metadata to orient log end-grain textures.
 
-Exact parity is not claimed yet. The final biome snow-cover pass, several specialized feature rules, and differential comparisons against original Alpha 1.2.6 output for known seeds remain outstanding.
+Exact parity is not claimed yet. Several specialized feature rules and differential comparisons against original Alpha 1.2.6 output for known seeds remain outstanding.
 
 ## Metadata, block shapes and lighting
 

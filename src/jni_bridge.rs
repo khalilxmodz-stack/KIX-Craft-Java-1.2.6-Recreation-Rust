@@ -310,6 +310,7 @@ fn render_assets() -> Result<&'static RenderAssets, String> {
         map.set(BlockId::SUGARCANE, 73);
         map.set(BlockId::FENCE, 4);
         map.set(BlockId::LADDER, 83);
+        map.set(BlockId::CACTUS, 70);
         map.set(BlockId::RAIL, 128);
         map.set(BlockId::WOODEN_DOOR, 97);
         map.set(BlockId::IRON_DOOR, 98);

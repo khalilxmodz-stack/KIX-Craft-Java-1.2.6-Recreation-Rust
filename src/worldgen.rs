@@ -909,11 +909,12 @@ impl WorldGenerator {
             scatter_alpha_pumpkin(world, position, &mut random, x, y, z);
         }
         if biome == BiomeKind::Desert {
+            // px.java performs ten cactus-feature attempts here, not snow placement.
             for _ in 0..10 {
                 let x = origin_x + random.next_int(16) as i32 + 8;
                 let y = random.next_int(128) as i32;
                 let z = origin_z + random.next_int(16) as i32 + 8;
-                scatter_alpha_snow(world, position, &mut random, x, y, z);
+                scatter_alpha_cactus(world, &mut random, x, y, z);
             }
         }
 
@@ -932,6 +933,9 @@ impl WorldGenerator {
             let z = origin_z + random.next_int(16) as i32 + 8;
             place_alpha_spring(world, position, x, y, z, BlockId::LAVA_FLOWING);
         }
+
+        // px.java's final snow-cover pass runs after all lake, tree and spring features.
+        apply_alpha_snow_cover(world, &self.biomes, origin_x + 8, origin_z + 8);
     }
 }
 
@@ -1066,10 +1070,10 @@ fn grow_alpha_big_tree(
     let first_leaf_y = base_y + height_limit - leaf_distance_limit;
     let trunk_top_y = base_y + tree_height;
     let mut layer_y = first_leaf_y;
-    let mut layer_index = layer_y - base_y;
 
     leaf_nodes.push([base_x, first_leaf_y, base_z, trunk_top_y]);
     layer_y -= 1;
+    let mut layer_index = layer_y - base_y;
 
     while layer_index >= 0 {
         let layer_size = if f64::from(layer_index) < f64::from(height_limit) * 0.3 {
@@ -1163,7 +1167,7 @@ fn grow_alpha_big_tree(
 
     for node in &leaf_nodes {
         let [leaf_x, leaf_y, leaf_z, branch_y] = *node;
-        if leaf_y - base_y >= (height_limit as f64 * 0.2) as i32 {
+        if f64::from(leaf_y - base_y) >= f64::from(height_limit) * 0.2 {
             place_big_tree_line(world, [base_x, branch_y, base_z], [leaf_x, leaf_y, leaf_z]);
         }
     }
@@ -1348,33 +1352,107 @@ fn scatter_alpha_pumpkin(
     }
 }
 
-fn scatter_alpha_snow(
+fn can_place_alpha_cactus(world: &World, x: i32, y: i32, z: i32) -> bool {
+    let current = block_at_world(world, x, y, z);
+    if !current.is_air() && !current.is_fluid() {
+        return false;
+    }
+
+    for (neighbor_x, neighbor_z) in [
+        (x - 1, z),
+        (x + 1, z),
+        (x, z - 1),
+        (x, z + 1),
+    ] {
+        if block_at_world(world, neighbor_x, y, neighbor_z).is_solid_for_player() {
+            return false;
+        }
+    }
+
+    matches!(
+        block_at_world(world, x, y - 1, z),
+        BlockId::CACTUS | BlockId::SAND
+    )
+}
+
+fn scatter_alpha_cactus(
     world: &mut World,
-    _position: ChunkPos,
     random: &mut JavaRandom,
     center_x: i32,
     center_y: i32,
     center_z: i32,
 ) {
+    // dn.java's feature makes ten random attempts; px.java invokes that feature
+    // ten times for each desert population chunk.
     for _ in 0..10 {
         let x = center_x + random.next_int(8) as i32 - random.next_int(8) as i32;
         let y = center_y + random.next_int(4) as i32 - random.next_int(4) as i32;
         let z = center_z + random.next_int(8) as i32 - random.next_int(8) as i32;
+
         if !block_at_world(world, x, y, z).is_air() {
             continue;
         }
+
         let height_bound = random.next_int(3) + 1;
         let height = 1 + random.next_int(height_bound) as i32;
         for offset in 0..height {
             let target_y = y + offset;
-            if block_at_world(world, x, target_y, z).is_air()
-                && matches!(
-                    block_at_world(world, x, target_y - 1, z),
-                    BlockId::GRASS | BlockId::DIRT | BlockId::STONE
-                )
-            {
-                set_global_world(world, x, target_y, z, BlockId::SNOW_LAYER);
+            if can_place_alpha_cactus(world, x, target_y, z) {
+                set_global_world(world, x, target_y, z, BlockId::CACTUS);
             }
+        }
+    }
+}
+
+/// Matches Session.e(x,z): the top non-air block with a solid or fluid material,
+/// returned as the first empty Y coordinate above it.
+fn alpha_height_value(world: &World, x: i32, z: i32) -> i32 {
+    (0..WORLD_HEIGHT as i32)
+        .rev()
+        .find(|&y| {
+            let block = block_at_world(world, x, y, z);
+            !block.is_air() && (block.is_solid_for_player() || block.is_fluid())
+        })
+        .map_or(-1, |y| y + 1)
+}
+
+fn try_place_alpha_snow(world: &mut World, x: i32, z: i32, temperature: f64) -> bool {
+    let height = alpha_height_value(world, x, z);
+    if height <= 0 || height >= WORLD_HEIGHT as i32 {
+        return false;
+    }
+
+    let adjusted_temperature = temperature - f64::from(height - 64) / 64.0 * 0.3;
+    if adjusted_temperature >= 0.5
+        || !block_at_world(world, x, height, z).is_air()
+    {
+        return false;
+    }
+
+    let support = block_at_world(world, x, height - 1, z);
+    // hb.r is the ice material. Alpha deliberately excludes it from snow support.
+    if support.is_air()
+        || support.is_fluid()
+        || support == BlockId::ICE
+        || !(support.blocks_sky_light() || support == BlockId::LEAVES)
+    {
+        return false;
+    }
+
+    set_global_world(world, x, height, z, BlockId::SNOW_LAYER);
+    true
+}
+
+fn apply_alpha_snow_cover(
+    world: &mut World,
+    biomes: &AlphaBiomeSource,
+    origin_x: i32,
+    origin_z: i32,
+) {
+    for x in origin_x..origin_x + 16 {
+        for z in origin_z..origin_z + 16 {
+            let temperature = biomes.climate(i64::from(x), i64::from(z)).0;
+            try_place_alpha_snow(world, x, z, temperature);
         }
     }
 }
@@ -1976,6 +2054,45 @@ mod tests {
         ] {
             assert!(area.get_chunk(position).is_some());
         }
+    }
+
+    #[test]
+    fn desert_cactus_requires_sand_and_clear_horizontal_sides() {
+        let mut world = World::new();
+        let chunk_position = ChunkPos::new(0, 0);
+        world.insert_chunk(Chunk::new(chunk_position));
+        world.set_block(BlockPos::new(8, 60, 8), BlockId::SAND);
+
+        assert!(super::can_place_alpha_cactus(&world, 8, 61, 8));
+        world.set_block(BlockPos::new(9, 61, 8), BlockId::STONE);
+        assert!(!super::can_place_alpha_cactus(&world, 8, 61, 8));
+        world.set_block(BlockPos::new(9, 61, 8), BlockId::AIR);
+        world.set_block(BlockPos::new(8, 60, 8), BlockId::DIRT);
+        assert!(!super::can_place_alpha_cactus(&world, 8, 61, 8));
+    }
+
+    #[test]
+    fn alpha_snow_cover_uses_temperature_altitude_and_excludes_ice() {
+        let mut world = World::new();
+        let chunk_position = ChunkPos::new(0, 0);
+        world.insert_chunk(Chunk::new(chunk_position));
+        world.set_block(BlockPos::new(4, 63, 4), BlockId::GRASS);
+
+        assert!(super::try_place_alpha_snow(&mut world, 4, 4, 0.2));
+        assert_eq!(
+            world.get_block(BlockPos::new(4, 64, 4)),
+            Some(BlockId::SNOW_LAYER)
+        );
+
+        world.set_block(BlockPos::new(5, 63, 5), BlockId::GRASS);
+        assert!(!super::try_place_alpha_snow(&mut world, 5, 5, 0.8));
+        assert_eq!(
+            world.get_block(BlockPos::new(5, 64, 5)),
+            Some(BlockId::AIR)
+        );
+
+        world.set_block(BlockPos::new(6, 63, 6), BlockId::ICE);
+        assert!(!super::try_place_alpha_snow(&mut world, 6, 6, 0.1));
     }
 
     #[test]
