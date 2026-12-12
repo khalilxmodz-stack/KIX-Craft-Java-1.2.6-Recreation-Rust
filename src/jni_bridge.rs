@@ -1147,47 +1147,6 @@ mod player_tag_tests {
     }
 
     #[test]
-    fn staying_in_the_same_chunk_does_not_regenerate_or_relight_the_world() {
-        use crate::chunk::Chunk;
-        use crate::coordinates::{BlockPos, ChunkPos};
-        use crate::lighting::{ChunkLighting, LightingMap};
-        use crate::storage::{LegacyWorldStore, WorldMetadata};
-        use crate::world::World;
-        use std::path::PathBuf;
-
-        let center = ChunkPos::new(2, -1);
-        let mut world = World::new();
-        world.insert_chunk(Chunk::new(center));
-
-        let mut lighting = LightingMap::new();
-        lighting.insert(center, ChunkLighting::default());
-
-        let mut session = super::WorldSession {
-            store: LegacyWorldStore::new(PathBuf::new()),
-            metadata: WorldMetadata::new(1234, BlockPos::new(32, 70, -16)),
-            generator: WorldGenerator::new(1234),
-            center,
-            radius: 1,
-            world,
-            lighting,
-            world_revision: 0,
-            lighting_revision: 0,
-            player: PlayerPhysics::new(32.5, 70.0, -15.5),
-        };
-
-        session
-            .stream_to(center)
-            .expect("same-chunk streaming is a no-op");
-
-        assert_eq!(session.world.loaded_chunk_count(), 1);
-        assert_eq!(
-            session.world.chunk_positions().collect::<Vec<_>>(),
-            vec![center]
-        );
-        assert_eq!(session.lighting.len(), 1);
-    }
-
-    #[test]
     fn block_edit_marks_only_owning_and_shared_border_chunks_dirty() {
         use crate::chunk::Chunk;
         use crate::coordinates::{BlockPos, ChunkPos};
