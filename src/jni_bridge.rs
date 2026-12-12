@@ -489,9 +489,9 @@ fn stream_world_to(center: ChunkPos) -> Result<(ChunkPos, Vec<i32>), String> {
             stored.write_nibble_array("SkyLight", light.sky.clone());
             stored.write_nibble_array("BlockLight", light.block.clone());
         }
-        store
-            .save_chunk(&stored)
-            .map_err(|error| error.to_string())?;
+        // Streaming has already been published. A disk write failure must not make the
+        // renderer think the world swap failed; the next normal save retries persistence.
+        let _ = store.save_chunk(&stored);
     }
 
     Ok((center, packed_positions))
