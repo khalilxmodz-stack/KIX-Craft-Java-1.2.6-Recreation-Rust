@@ -190,9 +190,8 @@ impl PlayerPhysics {
         self.velocity_x *= horizontal_drag;
         self.velocity_z *= horizontal_drag;
         if in_water {
-            let horizontal_speed = (self.velocity_x * self.velocity_x
-                + self.velocity_z * self.velocity_z)
-                .sqrt();
+            let horizontal_speed =
+                (self.velocity_x * self.velocity_x + self.velocity_z * self.velocity_z).sqrt();
             if horizontal_speed > WATER_MAX_HORIZONTAL_SPEED {
                 let scale = WATER_MAX_HORIZONTAL_SPEED / horizontal_speed;
                 self.velocity_x *= scale;
@@ -522,8 +521,10 @@ mod tests {
 
         let ground_speed = sustained_speed(false);
         let swimming_speed = sustained_speed(true);
-        assert!(swimming_speed < ground_speed * 0.35,
-            "water speed {swimming_speed} should be much lower than ground speed {ground_speed}");
+        assert!(
+            swimming_speed < ground_speed * 0.35,
+            "water speed {swimming_speed} should be much lower than ground speed {ground_speed}"
+        );
         assert!(swimming_speed <= super::WATER_MAX_HORIZONTAL_SPEED + 1.0e-9);
     }
 
