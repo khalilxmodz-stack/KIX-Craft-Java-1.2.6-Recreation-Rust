@@ -155,12 +155,32 @@ public final class MainActivity extends Activity {
         button.setMinimumWidth(76);
         button.setMinHeight(60);
         button.setMinimumHeight(60);
+        final int[] activePointerId = {-1};
         button.setOnTouchListener((view, event) -> {
-            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            int action = event.getActionMasked();
+            int actionIndex = event.getActionIndex();
+            if (action == MotionEvent.ACTION_DOWN) {
+                activePointerId[0] = event.getPointerId(0);
                 jumpHeld = true;
                 publishMovement();
-            } else if (event.getActionMasked() == MotionEvent.ACTION_UP
-                    || event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+            } else if (action == MotionEvent.ACTION_POINTER_DOWN
+                    && activePointerId[0] == -1) {
+                activePointerId[0] = event.getPointerId(actionIndex);
+                jumpHeld = true;
+                publishMovement();
+            } else if (action == MotionEvent.ACTION_POINTER_UP
+                    && event.getPointerId(actionIndex) == activePointerId[0]) {
+                int replacement = actionIndex == 0 ? 1 : 0;
+                if (replacement < event.getPointerCount()) {
+                    activePointerId[0] = event.getPointerId(replacement);
+                } else {
+                    activePointerId[0] = -1;
+                    jumpHeld = false;
+                }
+                publishMovement();
+            } else if (action == MotionEvent.ACTION_UP
+                    || action == MotionEvent.ACTION_CANCEL) {
+                activePointerId[0] = -1;
                 jumpHeld = false;
                 publishMovement();
             }
@@ -179,24 +199,46 @@ public final class MainActivity extends Activity {
         button.setMinHeight(52);
         button.setMinimumHeight(52);
         button.setPadding(4, 0, 4, 0);
+        final int[] activePointerId = {-1};
         button.setOnTouchListener((view, event) -> {
-            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            int action = event.getActionMasked();
+            int actionIndex = event.getActionIndex();
+            if (action == MotionEvent.ACTION_DOWN) {
+                activePointerId[0] = event.getPointerId(0);
                 view.setAlpha(0.68f);
                 view.setScaleX(0.96f);
                 view.setScaleY(0.96f);
                 onDown.run();
                 publishMovement();
-                return true;
-            }
-            if (event.getActionMasked() == MotionEvent.ACTION_UP
-                    || event.getActionMasked() == MotionEvent.ACTION_CANCEL
-                    || event.getActionMasked() == MotionEvent.ACTION_POINTER_UP) {
+            } else if (action == MotionEvent.ACTION_POINTER_DOWN
+                    && activePointerId[0] == -1) {
+                activePointerId[0] = event.getPointerId(actionIndex);
+                view.setAlpha(0.68f);
+                view.setScaleX(0.96f);
+                view.setScaleY(0.96f);
+                onDown.run();
+                publishMovement();
+            } else if (action == MotionEvent.ACTION_POINTER_UP
+                    && event.getPointerId(actionIndex) == activePointerId[0]) {
+                int replacement = actionIndex == 0 ? 1 : 0;
+                if (replacement < event.getPointerCount()) {
+                    activePointerId[0] = event.getPointerId(replacement);
+                } else {
+                    activePointerId[0] = -1;
+                    view.setAlpha(1.0f);
+                    view.setScaleX(1.0f);
+                    view.setScaleY(1.0f);
+                    onUp.run();
+                }
+                publishMovement();
+            } else if (action == MotionEvent.ACTION_UP
+                    || action == MotionEvent.ACTION_CANCEL) {
+                activePointerId[0] = -1;
                 view.setAlpha(1.0f);
                 view.setScaleX(1.0f);
                 view.setScaleY(1.0f);
                 onUp.run();
                 publishMovement();
-                return true;
             }
             return true;
         });

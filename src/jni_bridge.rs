@@ -761,28 +761,58 @@ fn targeted_block(session: &WorldSession) -> Option<(BlockPos, BlockPos)> {
     let pitch = f64::from(session.player.pitch).to_radians();
     let horizontal = pitch.cos();
     let direction = [-yaw.sin() * horizontal, pitch.sin(), yaw.cos() * horizontal];
-    let mut previous = None;
-    let mut last_position = None;
+    let mut previous_air = None;
+    let mut last_voxel = None;
 
-    for step in 1..=100 {
-        let distance = f64::from(step) * 0.05;
-        let position = BlockPos::new(
-            (eye_x + direction[0] * distance).floor() as i32,
-            (eye_y + direction[1] * distance).floor() as i32,
-            (eye_z + direction[2] * distance).floor() as i32,
+    for step in 1..=200 {
+        let distance = f64::from(step) * 0.025;
+        let point = [
+            eye_x + direction[0] * distance,
+            eye_y + direction[1] * distance,
+            eye_z + direction[2] * distance,
+        ];
+        let voxel = BlockPos::new(
+            point[0].floor() as i32,
+            point[1].floor() as i32,
+            point[2].floor() as i32,
         );
-        if last_position == Some(position) {
-            continue;
+
+        if last_voxel != Some(voxel) {
+            if session.world.get_block(voxel) == Some(BlockId::AIR) {
+                previous_air = Some(voxel);
+            }
+            last_voxel = Some(voxel);
         }
-        last_position = Some(position);
-        let Some(block) = session.world.get_block(position) else {
-            continue;
-        };
-        if !block.is_air() && !block.is_fluid() {
-            return previous.map(|air| (position, air));
-        }
-        if block.is_air() {
-            previous = Some(position);
+
+        // Fences may extend 1/2 block above their owning cell. Check the current
+        // voxel and the cell directly below the ray point against real metadata
+        // collision boxes instead of treating every non-air block as a full cube.
+        for candidate_y in [voxel.y, voxel.y.saturating_sub(1)] {
+            let candidate = BlockPos::new(voxel.x, candidate_y, voxel.z);
+            let Some(block) = session.world.get_block(candidate) else {
+                continue;
+            };
+            if block.is_air() || block.is_fluid() {
+                continue;
+            }
+            let metadata = session.world.get_metadata(candidate).unwrap_or(0);
+            let mut shapes = block.collision_boxes(metadata);
+            if shapes.is_empty() {
+                shapes.push(crate::block::BlockAabb::FULL);
+            }
+            let local = [
+                point[0] - f64::from(candidate.x),
+                point[1] - f64::from(candidate.y),
+                point[2] - f64::from(candidate.z),
+            ];
+            let intersects = shapes.iter().any(|shape| {
+                (0..3).all(|axis| {
+                    local[axis] >= shape.min[axis] && local[axis] <= shape.max[axis]
+                })
+            });
+            if intersects {
+                return previous_air.map(|air| (candidate, air));
+            }
         }
     }
     None
