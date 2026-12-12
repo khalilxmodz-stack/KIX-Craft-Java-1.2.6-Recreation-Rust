@@ -1535,6 +1535,134 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeGetDropCollis
 }
 
 #[no_mangle]
+#[no_mangle]
+pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeGetPlayerHealth(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+) -> jfloat {
+    let guard = world_session()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    guard.as_ref().map_or(0.0, |session| session.player.health)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeGetTargetedBlockInfo(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+) -> jintArray {
+    let values = {
+        let guard = world_session()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(session) = guard.as_ref() else {
+            return make_int_array(&mut env, &[]);
+        };
+        let Some((target, _)) = targeted_block(session) else {
+            return make_int_array(&mut env, &[]);
+        };
+        let block = session.world.get_block(target).unwrap_or(BlockId::AIR);
+        vec![i32::from(block.raw()), target.x, target.y, target.z]
+    };
+    make_int_array(&mut env, &values)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeGetChestSlots(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    x: jint,
+    y: jint,
+    z: jint,
+) -> jintArray {
+    let mut values = vec![0_i32; 27 * 3];
+    let guard = world_session()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(session) = guard.as_ref() else {
+        return make_int_array(&mut env, &values);
+    };
+    let position = BlockPos::new(x, y, z);
+    if session.world.get_block(position) != Some(BlockId::CHEST) {
+        return make_int_array(&mut env, &values);
+    }
+    let chest_key = format!("{x}_{y}_{z}");
+    if let Some(Tag::Compound(chests)) = session.metadata.extra.get("RMCChests") {
+        if let Some(Tag::ByteArray(bytes)) = chests.get(&chest_key) {
+            if bytes.len() == values.len() {
+                for (index, value) in values.iter_mut().enumerate() {
+                    *value = i32::from(bytes[index]);
+                }
+            }
+        }
+    }
+    make_int_array(&mut env, &values)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeSetChestSlot(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    x: jint,
+    y: jint,
+    z: jint,
+    slot: jint,
+    item_id: jint,
+    count: jint,
+    tile: jint,
+) -> jboolean {
+    if !(0..27).contains(&slot)
+        || !(0..=255).contains(&item_id)
+        || !(0..=64).contains(&count)
+        || !(0..=255).contains(&tile)
+    {
+        return JNI_FALSE;
+    }
+    let mut guard = world_session()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(session) = guard.as_mut() else {
+        return JNI_FALSE;
+    };
+    let position = BlockPos::new(x, y, z);
+    if session.world.get_block(position) != Some(BlockId::CHEST) {
+        return JNI_FALSE;
+    }
+
+    let chest_key = format!("{x}_{y}_{z}");
+    let tag = session
+        .metadata
+        .extra
+        .entry("RMCChests".to_owned())
+        .or_insert_with(|| Tag::Compound(BTreeMap::new()));
+    let Tag::Compound(chests) = tag else {
+        throw_java_error(&mut env, "RMCChests world metadata is not a compound");
+        return JNI_FALSE;
+    };
+    let bytes = chests
+        .entry(chest_key)
+        .or_insert_with(|| Tag::ByteArray(vec![0; 27 * 3]));
+    let Tag::ByteArray(bytes) = bytes else {
+        throw_java_error(&mut env, "Chest storage entry is not a byte array");
+        return JNI_FALSE;
+    };
+    if bytes.len() != 27 * 3 {
+        *bytes = vec![0; 27 * 3];
+    }
+    let offset = slot as usize * 3;
+    bytes[offset] = item_id as u8;
+    bytes[offset + 1] = count as u8;
+    bytes[offset + 2] = tile as u8;
+
+    match session.store.save_metadata(&session.metadata) {
+        Ok(()) => JNI_TRUE,
+        Err(error) => {
+            throw_java_error(&mut env, &error);
+            JNI_FALSE
+        }
+    }
+}
+
 pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeSaveWorld(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
