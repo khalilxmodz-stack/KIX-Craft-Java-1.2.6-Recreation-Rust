@@ -13,6 +13,12 @@ final class NativeWorld {
 
     static native int[] nativeGetChunkPositions();
 
+    /**
+     * Builds and publishes a new chunk window on a background worker.
+     * Result layout: committedCenterX, committedCenterZ, then packed chunkX/chunkZ pairs.
+     */
+    static native int[] nativeStreamWorld(int centerX, int centerZ);
+
     static native float[] nativeBuildChunkMesh(int chunkX, int chunkZ);
 
     /** State order: x, feetY, z, yaw, pitch, onGround, motionX, motionY, motionZ. */
