@@ -953,10 +953,15 @@ mod player_tag_tests {
             player: PlayerPhysics::new(32.5, 70.0, -15.5),
         };
 
-        session.stream_to(center).expect("same-chunk streaming is a no-op");
+        session
+            .stream_to(center)
+            .expect("same-chunk streaming is a no-op");
 
         assert_eq!(session.world.loaded_chunk_count(), 1);
-        assert_eq!(session.world.chunk_positions().collect::<Vec<_>>(), vec![center]);
+        assert_eq!(
+            session.world.chunk_positions().collect::<Vec<_>>(),
+            vec![center]
+        );
         assert_eq!(session.lighting.len(), 1);
     }
 
