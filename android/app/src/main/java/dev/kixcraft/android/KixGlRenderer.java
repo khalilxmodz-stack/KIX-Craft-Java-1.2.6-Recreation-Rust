@@ -151,22 +151,6 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         }
     }
 
-    private void rebuildAllChunkMeshes() {
-        for (ChunkGpuMesh mesh : gpuChunkMeshes.values()) {
-            int[] buffer = {mesh.vertexBuffer};
-            GLES20.glDeleteBuffers(1, buffer, 0);
-        }
-        gpuChunkMeshes.clear();
-        pendingChunkMeshes.clear();
-        pendingChunkKeys.clear();
-        activeChunkKeys.clear();
-        chunkRevisions.clear();
-        meshGeneration++;
-        completedMesh = null;
-        int[] positions = NativeWorld.nativeGetChunkPositions();
-        if (positions != null) refreshChunkMeshes(positions);
-    }
-
     void onDrag(float deltaX, float deltaY) {
         yaw = normalizeYaw(yaw + deltaX * 0.24f);
         pitch = clamp(pitch - deltaY * 0.20f, -85.0f, 85.0f);
@@ -463,6 +447,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
                 int[] oldBuffer = {previous.vertexBuffer};
                 GLES20.glDeleteBuffers(1, oldBuffer, 0);
             }
+            chunkRevisions.remove(result.key);
             return;
         }
         if (vertices.length % FLOATS_PER_VERTEX != 0) {
@@ -489,6 +474,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
             int[] oldBuffer = {previous.vertexBuffer};
             GLES20.glDeleteBuffers(1, oldBuffer, 0);
         }
+        chunkRevisions.remove(result.key);
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
     }
 
