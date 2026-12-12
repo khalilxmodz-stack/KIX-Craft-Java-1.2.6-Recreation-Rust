@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use crate::block::BlockId;
+use crate::block::{BlockAabb, BlockId};
 use crate::chunk::Chunk;
 use crate::coordinates::{ChunkPos, LocalBlockPos};
 use crate::lighting::ChunkLighting;
@@ -15,7 +15,7 @@ use crate::{CHUNK_SIZE, WORLD_HEIGHT};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MeshVertex {
-    pub position: [i32; 3],
+    pub position: [f32; 3],
     pub normal: [i8; 3],
     pub uv: [f32; 2],
     pub shade: u8,
@@ -151,6 +151,21 @@ impl BlockTextureMap {
             .unwrap_or(self.fallback_tile)
     }
 
+    /// Resolves the texture orientation encoded by legacy block metadata.
+    #[must_use]
+    pub fn tile_for_metadata(&self, block: BlockId, face: BlockFace, metadata: u8) -> u32 {
+        if block == BlockId::LOG {
+            let axis = metadata & 0x0C;
+            let end_grain = match axis {
+                0x04 => matches!(face, BlockFace::East | BlockFace::West),
+                0x08 => matches!(face, BlockFace::North | BlockFace::South),
+                _ => matches!(face, BlockFace::Top | BlockFace::Bottom),
+            };
+            return if end_grain { 21 } else { 20 };
+        }
+        self.tile_for(block, face)
+    }
+
     #[must_use]
     pub fn occludes_faces(&self, block: BlockId) -> bool {
         self.occludes.get(&block.raw()).copied().unwrap_or(true)
@@ -220,14 +235,42 @@ pub fn build_chunk_mesh_with_lighting(
                     continue;
                 }
 
+                let metadata = chunk.get_metadata(local);
                 let light_level = lighting
                     .map(|light| light.sky_at(local).max(light.block_at(local)))
                     .unwrap_or(15);
-                for face in BlockFace::ALL {
-                    if is_face_visible(chunk, texture_map, x, y, z, block, face) {
-                        let region = atlas.tile_uv(texture_map.tile_for(block, face))?;
-                        append_face(&mut mesh, x, y, z, face, region, light_level);
-                        mesh.visible_faces += 1;
+
+                if is_crossed_plant(block) {
+                    let tile = texture_map.tile_for_metadata(block, BlockFace::Top, metadata);
+                    let region = atlas.tile_uv(tile)?;
+                    append_crossed_plant(&mut mesh, x, y, z, region, light_level);
+                    mesh.visible_faces += 4;
+                    continue;
+                }
+
+                let boxes = render_boxes(block, metadata);
+                let is_full_cube = boxes.len() == 1
+                    && boxes[0].min == [0.0, 0.0, 0.0]
+                    && boxes[0].max == [1.0, 1.0, 1.0];
+                if is_full_cube || block.is_fluid() {
+                    for face in BlockFace::ALL {
+                        if is_face_visible(chunk, texture_map, x, y, z, block, face) {
+                            let tile = texture_map.tile_for_metadata(block, face, metadata);
+                            let region = atlas.tile_uv(tile)?;
+                            append_face(&mut mesh, x, y, z, face, region, light_level);
+                            mesh.visible_faces += 1;
+                        }
+                    }
+                } else {
+                    for shape in boxes {
+                        for face in BlockFace::ALL {
+                            let tile = texture_map.tile_for_metadata(block, face, metadata);
+                            let region = atlas.tile_uv(tile)?;
+                            append_aabb_face(
+                                &mut mesh, x, y, z, face, shape, region, light_level,
+                            );
+                            mesh.visible_faces += 1;
+                        }
                     }
                 }
             }
@@ -269,11 +312,9 @@ impl BlockFace {
         }
     }
 
-    fn corners(self, x: i32, y: i32, z: i32) -> [[i32; 3]; 4] {
-        let x1 = x + 1;
-        let y1 = y + 1;
-        let z1 = z + 1;
-
+    fn corners(self, min: [f32; 3], max: [f32; 3]) -> [[f32; 3]; 4] {
+        let [x, y, z] = min;
+        let [x1, y1, z1] = max;
         match self {
             Self::Top => [[x, y1, z], [x, y1, z1], [x1, y1, z1], [x1, y1, z]],
             Self::Bottom => [[x, y, z1], [x, y, z], [x1, y, z], [x1, y, z1]],
@@ -324,22 +365,168 @@ fn append_face(
     region: TextureRegion,
     light_level: u8,
 ) {
-    let corners = face.corners(x, y, z);
+    append_face_bounds(
+        mesh,
+        face,
+        [x as f32, y as f32, z as f32],
+        [x as f32 + 1.0, y as f32 + 1.0, z as f32 + 1.0],
+        region,
+        light_level,
+    );
+}
+
+fn append_aabb_face(
+    mesh: &mut ChunkMesh,
+    x: i32,
+    y: i32,
+    z: i32,
+    face: BlockFace,
+    shape: BlockAabb,
+    region: TextureRegion,
+    light_level: u8,
+) {
+    let min = [
+        x as f32 + shape.min[0] as f32,
+        y as f32 + shape.min[1] as f32,
+        z as f32 + shape.min[2] as f32,
+    ];
+    let max = [
+        x as f32 + shape.max[0] as f32,
+        y as f32 + shape.max[1] as f32,
+        z as f32 + shape.max[2] as f32,
+    ];
+    append_face_bounds(mesh, face, min, max, region, light_level);
+}
+
+fn append_face_bounds(
+    mesh: &mut ChunkMesh,
+    face: BlockFace,
+    min: [f32; 3],
+    max: [f32; 3],
+    region: TextureRegion,
+    light_level: u8,
+) {
+    let corners = face.corners(min, max);
     let uv = [
         [region.u_min, region.v_min],
         [region.u_min, region.v_max],
         [region.u_max, region.v_max],
         [region.u_max, region.v_min],
     ];
-    let order = [0_usize, 1, 2, 2, 3, 0];
+    let shade = ((u16::from(face.shade()) * u16::from(light_level)) / 15) as u8;
+    append_quad(mesh, corners, face.normal(), shade, uv, false);
+}
 
+fn append_quad(
+    mesh: &mut ChunkMesh,
+    corners: [[f32; 3]; 4],
+    normal: [i8; 3],
+    shade: u8,
+    uv: [[f32; 2]; 4],
+    reverse: bool,
+) {
+    let order = if reverse {
+        [0_usize, 3, 2, 2, 1, 0]
+    } else {
+        [0_usize, 1, 2, 2, 3, 0]
+    };
     for corner_index in order {
         mesh.vertices.push(MeshVertex {
             position: corners[corner_index],
-            normal: face.normal(),
+            normal,
             uv: uv[corner_index],
-            shade: ((u16::from(face.shade()) * u16::from(light_level)) / 15) as u8,
+            shade,
         });
+    }
+}
+
+fn is_crossed_plant(block: BlockId) -> bool {
+    matches!(
+        block,
+        BlockId::SAPLING
+            | BlockId::DANDELION
+            | BlockId::ROSE
+            | BlockId::BROWN_MUSHROOM
+            | BlockId::RED_MUSHROOM
+            | BlockId::FIRE
+            | BlockId::CROPS
+            | BlockId::SUGARCANE
+    )
+}
+
+fn render_boxes(block: BlockId, metadata: u8) -> Vec<BlockAabb> {
+    match block {
+        BlockId::TORCH | BlockId::REDSTONE_TORCH_OFF | BlockId::REDSTONE_TORCH_ON => {
+            vec![BlockAabb::new(
+                [7.0 / 16.0, 0.0, 7.0 / 16.0],
+                [9.0 / 16.0, 11.0 / 16.0, 9.0 / 16.0],
+            )]
+        }
+        BlockId::LADDER => {
+            let thickness = 2.0 / 16.0;
+            match metadata & 3 {
+                2 => vec![BlockAabb::new(
+                    [0.0, 0.0, 1.0 - thickness],
+                    [1.0, 1.0, 1.0],
+                )],
+                3 => vec![BlockAabb::new([0.0, 0.0, 0.0], [1.0, 1.0, thickness])],
+                4 => vec![BlockAabb::new(
+                    [1.0 - thickness, 0.0, 0.0],
+                    [1.0, 1.0, 1.0],
+                )],
+                _ => vec![BlockAabb::new([0.0, 0.0, 0.0], [thickness, 1.0, 1.0])],
+            }
+        }
+        BlockId::RAIL => vec![BlockAabb::new(
+            [0.0, 0.0, 0.0],
+            [1.0, 1.0 / 16.0, 1.0],
+        )],
+        BlockId::FENCE => vec![
+            BlockAabb::new(
+                [6.0 / 16.0, 0.0, 6.0 / 16.0],
+                [10.0 / 16.0, 1.5, 10.0 / 16.0],
+            ),
+            BlockAabb::new(
+                [0.0, 6.0 / 16.0, 6.0 / 16.0],
+                [1.0, 10.0 / 16.0, 10.0 / 16.0],
+            ),
+            BlockAabb::new(
+                [0.0, 12.0 / 16.0, 6.0 / 16.0],
+                [1.0, 14.0 / 16.0, 10.0 / 16.0],
+            ),
+        ],
+        _ => block.collision_boxes(metadata),
+    }
+}
+
+fn append_crossed_plant(
+    mesh: &mut ChunkMesh,
+    x: i32,
+    y: i32,
+    z: i32,
+    region: TextureRegion,
+    light_level: u8,
+) {
+    let x0 = x as f32 + 0.12;
+    let x1 = x as f32 + 0.88;
+    let y0 = y as f32;
+    let y1 = y as f32 + 0.9;
+    let z0 = z as f32 + 0.12;
+    let z1 = z as f32 + 0.88;
+    let planes = [
+        [[x0, y0, z0], [x0, y1, z0], [x1, y1, z1], [x1, y0, z1]],
+        [[x1, y0, z0], [x1, y1, z0], [x0, y1, z1], [x0, y0, z1]],
+    ];
+    let uv = [
+        [region.u_min, region.v_max],
+        [region.u_min, region.v_min],
+        [region.u_max, region.v_min],
+        [region.u_max, region.v_max],
+    ];
+    let shade = ((230_u16 * u16::from(light_level)) / 15) as u8;
+    for plane in planes {
+        append_quad(mesh, plane, [0, 0, 0], shade, uv, false);
+        append_quad(mesh, plane, [0, 0, 0], shade, uv, true);
     }
 }
 
@@ -446,6 +633,42 @@ mod tests {
 
         assert_eq!(mesh.visible_faces, 11);
         assert_eq!(mesh.vertex_count(), 66);
+    }
+
+    #[test]
+    fn log_metadata_rotates_end_grain_to_the_matching_axis() {
+        let textures = BlockTextureMap::new(0);
+        assert_eq!(textures.tile_for_metadata(BlockId::LOG, BlockFace::Top, 0), 21);
+        assert_eq!(textures.tile_for_metadata(BlockId::LOG, BlockFace::East, 4), 21);
+        assert_eq!(textures.tile_for_metadata(BlockId::LOG, BlockFace::North, 4), 20);
+        assert_eq!(textures.tile_for_metadata(BlockId::LOG, BlockFace::South, 8), 21);
+        assert_eq!(textures.tile_for_metadata(BlockId::LOG, BlockFace::Top, 8), 20);
+    }
+
+    #[test]
+    fn crossed_plant_mesh_uses_two_double_sided_planes() {
+        let atlas = block_atlas();
+        let mut chunk = Chunk::new(ChunkPos::new(0, 0));
+        let mut textures = BlockTextureMap::new(0);
+        textures.set(BlockId::DANDELION, 13);
+        chunk.set_block(LocalBlockPos::new(2, 30, 3).unwrap(), BlockId::DANDELION);
+        let mesh = build_chunk_mesh(ChunkPos::new(0, 0), &chunk, &atlas, &textures)
+            .expect("plant model builds");
+        assert_eq!(mesh.vertex_count(), 24);
+        assert_eq!(mesh.visible_faces, 4);
+        assert!(mesh.vertices.iter().any(|vertex| vertex.position[1] == 30.9));
+    }
+
+    #[test]
+    fn partial_block_model_uses_fractional_geometry() {
+        let atlas = block_atlas();
+        let mut chunk = Chunk::new(ChunkPos::new(0, 0));
+        let mut textures = BlockTextureMap::new(0);
+        textures.set(BlockId::SLAB, 6);
+        chunk.set_block(LocalBlockPos::new(1, 20, 1).unwrap(), BlockId::SLAB);
+        let mesh = build_chunk_mesh(ChunkPos::new(0, 0), &chunk, &atlas, &textures)
+            .expect("slab model builds");
+        assert!(mesh.vertices.iter().all(|vertex| vertex.position[1] <= 20.5));
     }
 
     #[test]

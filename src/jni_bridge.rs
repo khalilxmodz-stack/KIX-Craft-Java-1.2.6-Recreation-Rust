@@ -281,6 +281,24 @@ fn render_assets() -> Result<&'static RenderAssets, String> {
         map.set(BlockId::NETHERRACK, 103);
         map.set(BlockId::SOUL_SAND, 104);
         map.set(BlockId::GLOWSTONE, 105);
+        map.set(BlockId::SAPLING, 15);
+        map.set(BlockId::DANDELION, 13);
+        map.set(BlockId::ROSE, 12);
+        map.set(BlockId::BROWN_MUSHROOM, 29);
+        map.set(BlockId::RED_MUSHROOM, 28);
+        map.set(BlockId::TORCH, 80);
+        map.set(BlockId::FIRE, 31);
+        map.set(BlockId::OAK_STAIRS, 4);
+        map.set(BlockId::COBBLESTONE_STAIRS, 16);
+        map.set(BlockId::SLAB, 6);
+        map.set(BlockId::FARMLAND, 87);
+        map.set(BlockId::CROPS, 88);
+        map.set(BlockId::SUGARCANE, 73);
+        map.set(BlockId::FENCE, 4);
+        map.set(BlockId::LADDER, 83);
+        map.set(BlockId::RAIL, 128);
+        map.set(BlockId::WOODEN_DOOR, 97);
+        map.set(BlockId::IRON_DOOR, 98);
 
         map.set_face(BlockId::GRASS, BlockFace::Top, 0);
         map.set_face(BlockId::GRASS, BlockFace::Bottom, 2);

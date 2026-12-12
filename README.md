@@ -58,7 +58,7 @@ Remaining player work includes water-swim controls, ladders, knockback, partial 
 
 The block atlas is a 256 × 256 PNG split into 16 × 16 pixel cells. The renderer currently maps supported blocks using texture indices checked against the Alpha 1.2.6 block definitions: common terrain blocks, ores, logs/leaves, selected building blocks, snow/ice, water and lava.
 
-This mapping is not yet exhaustive. Dedicated shapes and correct face mapping for plants, rails, doors, stairs, signs, pistons and tile entities are pending. Source-verified corrections now include TNT top/bottom/side cells (9/10/8), bookshelf top/bottom/sides (4/4/35), redstone ore (51), mob spawner (65), and furnace base faces. Single slabs are intentionally not rendered as full cubes. The redrawn atlas still needs a per-cell visual audit; furnace front orientation and several metadata-dependent faces remain pending.
+This mapping is not yet exhaustive. The renderer now draws crossed double-sided plant quads, fractional AABB models for slabs, stairs, doors, ladders, rails, fences, cactus, pressure plates, snow layers and torches, and rotates log end-grain textures using legacy axis metadata. Source-verified corrections include TNT top/bottom/side cells (9/10/8), bookshelf top/bottom/sides (4/4/35), redstone ore (51), mob spawner (65), and furnace base faces. Furnace front orientation, exact fence connections, door hinge/open geometry, signs, chests, and several metadata-dependent faces remain pending. The atlas still needs a per-cell visual audit.
 
 ## Android renderer
 
