@@ -1,6 +1,6 @@
 //! JNI bridge between Android OpenGL and the persistent Rust world.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -30,6 +30,9 @@ struct WorldSession {
     radius: i32,
     world: World,
     lighting: LightingMap,
+    /// Incremented whenever terrain changes; mesh workers reject stale light snapshots.
+    world_revision: u64,
+    lighting_revision: u64,
     player: PlayerPhysics,
 }
 
@@ -72,6 +75,8 @@ impl WorldSession {
             radius,
             world: World::new(),
             lighting: BTreeMap::new(),
+            world_revision: 0,
+            lighting_revision: 0,
             player,
         };
         session.load_area(center)?;
@@ -115,6 +120,7 @@ impl WorldSession {
         }
         self.center = center;
         self.lighting = propagate_lighting(&self.world);
+        self.lighting_revision = self.world_revision;
         Ok(())
     }
 
@@ -174,11 +180,13 @@ impl WorldSession {
                 self.world.remove_chunk(position);
             }
         }
+        self.world_revision = self.world_revision.wrapping_add(1);
         self.load_area(center)
     }
 
     fn save_world(&mut self) -> Result<(), String> {
         self.lighting = propagate_lighting(&self.world);
+        self.lighting_revision = self.world_revision;
         let positions: Vec<_> = self.world.chunk_positions().collect();
         for position in positions {
             self.save_chunk_with_lighting(position, &self.lighting)?;
@@ -671,9 +679,9 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeBuildChunkMes
             return std::ptr::null_mut();
         }
     };
-    // Snapshot the CPU-side data under the world lock, then release it before
-    // building the potentially expensive mesh. Player ticks must not wait for a draw.
-    let (chunk_snapshot, lighting_snapshot) = {
+    // Snapshot the requested chunk and either cached light or the world under the lock.
+    // If an edit invalidated lighting, recalculate it on this mesh worker, never in the UI action.
+    let (chunk_snapshot, world_snapshot, cached_lighting, snapshot_revision) = {
         let guard = world_session()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -686,7 +694,37 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeBuildChunkMes
             throw_java_error(&mut env, "requested chunk is not loaded");
             return std::ptr::null_mut();
         };
-        (chunk.clone(), session.lighting.clone())
+        if session.lighting_revision == session.world_revision {
+            (
+                chunk.clone(),
+                None,
+                Some(session.lighting.clone()),
+                session.world_revision,
+            )
+        } else {
+            (
+                chunk.clone(),
+                Some(session.world.clone()),
+                None,
+                session.world_revision,
+            )
+        }
+    };
+
+    let lighting_snapshot = if let Some(world_snapshot) = world_snapshot {
+        let computed = propagate_lighting(&world_snapshot);
+        let mut guard = world_session()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(session) = guard.as_mut() {
+            if session.world_revision == snapshot_revision {
+                session.lighting = computed.clone();
+                session.lighting_revision = snapshot_revision;
+            }
+        }
+        computed
+    } else {
+        cached_lighting.unwrap_or_default()
     };
 
     let position = ChunkPos::new(chunk_x, chunk_z);
@@ -699,7 +737,7 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeBuildChunkMes
     ) {
         Ok(mesh) => {
             let mut vertices = mesh.to_interleaved_f32();
-            for vertex in vertices.chunks_exact_mut(6) {
+            for vertex in vertices.chunks_exact_mut(9) {
                 vertex[0] += chunk_x as f32 * CHUNK_SIZE as f32;
                 vertex[2] += chunk_z as f32 * CHUNK_SIZE as f32;
             }
@@ -833,6 +871,41 @@ fn targeted_block(session: &WorldSession) -> Option<(BlockPos, BlockPos)> {
     None
 }
 
+fn dirty_mesh_chunk_coordinates(session: &WorldSession, position: BlockPos) -> Vec<i32> {
+    let Some(local) = position.local_pos() else {
+        return Vec::new();
+    };
+    let center = position.chunk_pos();
+    let mut xs = vec![center.x];
+    let mut zs = vec![center.z];
+
+    if local.x() == 0 {
+        xs.push(center.x.saturating_sub(1));
+    } else if local.x() == (CHUNK_SIZE - 1) as u8 {
+        xs.push(center.x.saturating_add(1));
+    }
+    if local.z() == 0 {
+        zs.push(center.z.saturating_sub(1));
+    } else if local.z() == (CHUNK_SIZE - 1) as u8 {
+        zs.push(center.z.saturating_add(1));
+    }
+
+    let mut packed = Vec::new();
+    let mut candidates = BTreeSet::new();
+    for x in xs {
+        for z in &zs {
+            candidates.insert(ChunkPos::new(x, *z));
+        }
+    }
+    for candidate in candidates {
+        if session.world.get_chunk(candidate).is_some() {
+            packed.push(candidate.x);
+            packed.push(candidate.z);
+        }
+    }
+    packed
+}
+
 fn placement_intersects_player(session: &WorldSession, position: BlockPos) -> bool {
     let bounds = session.player.bounding_box();
     bounds[0] < f64::from(position.x + 1)
@@ -845,54 +918,60 @@ fn placement_intersects_player(session: &WorldSession, position: BlockPos) -> bo
 
 #[no_mangle]
 pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeBreakBlock(
-    _env: JNIEnv<'_>,
+    mut env: JNIEnv<'_>,
     _class: JClass<'_>,
-) -> jboolean {
-    let mut guard = world_session()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let Some(session) = guard.as_mut() else {
-        return JNI_FALSE;
+) -> jintArray {
+    let dirty_chunks = {
+        let mut guard = world_session()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(session) = guard.as_mut() else {
+            return make_int_array(&mut env, &[]);
+        };
+        let Some((target, _)) = targeted_block(session) else {
+            return make_int_array(&mut env, &[]);
+        };
+        if target.y <= 0 || session.world.get_block(target) == Some(BlockId::BEDROCK) {
+            return make_int_array(&mut env, &[]);
+        }
+        if session.world.set_block(target, BlockId::AIR).is_none() {
+            return make_int_array(&mut env, &[]);
+        }
+        session.world.set_metadata(target, 0);
+        session.world_revision = session.world_revision.wrapping_add(1);
+        dirty_mesh_chunk_coordinates(session, target)
     };
-    let Some((target, _)) = targeted_block(session) else {
-        return JNI_FALSE;
-    };
-    if target.y <= 0 || session.world.get_block(target) == Some(BlockId::BEDROCK) {
-        return JNI_FALSE;
-    }
-    if session.world.set_block(target, BlockId::AIR).is_none() {
-        return JNI_FALSE;
-    }
-    session.world.set_metadata(target, 0);
-    session.lighting = propagate_lighting(&session.world);
-    JNI_TRUE
+    make_int_array(&mut env, &dirty_chunks)
 }
 
 #[no_mangle]
 pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativePlaceBlock(
-    _env: JNIEnv<'_>,
+    mut env: JNIEnv<'_>,
     _class: JClass<'_>,
-) -> jboolean {
-    let mut guard = world_session()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let Some(session) = guard.as_mut() else {
-        return JNI_FALSE;
+) -> jintArray {
+    let dirty_chunks = {
+        let mut guard = world_session()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(session) = guard.as_mut() else {
+            return make_int_array(&mut env, &[]);
+        };
+        let Some((_, target)) = targeted_block(session) else {
+            return make_int_array(&mut env, &[]);
+        };
+        if session.world.get_block(target) != Some(BlockId::AIR)
+            || placement_intersects_player(session, target)
+        {
+            return make_int_array(&mut env, &[]);
+        }
+        if session.world.set_block(target, BlockId::STONE).is_none() {
+            return make_int_array(&mut env, &[]);
+        }
+        session.world.set_metadata(target, 0);
+        session.world_revision = session.world_revision.wrapping_add(1);
+        dirty_mesh_chunk_coordinates(session, target)
     };
-    let Some((_, target)) = targeted_block(session) else {
-        return JNI_FALSE;
-    };
-    if session.world.get_block(target) != Some(BlockId::AIR)
-        || placement_intersects_player(session, target)
-    {
-        return JNI_FALSE;
-    }
-    if session.world.set_block(target, BlockId::STONE).is_none() {
-        return JNI_FALSE;
-    }
-    session.world.set_metadata(target, 0);
-    session.lighting = propagate_lighting(&session.world);
-    JNI_TRUE
+    make_int_array(&mut env, &dirty_chunks)
 }
 
 #[no_mangle]
@@ -950,6 +1029,8 @@ mod player_tag_tests {
             radius: 1,
             world,
             lighting,
+            world_revision: 0,
+            lighting_revision: 0,
             player: PlayerPhysics::new(32.5, 70.0, -15.5),
         };
 
