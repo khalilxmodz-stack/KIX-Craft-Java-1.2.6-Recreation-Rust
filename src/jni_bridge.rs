@@ -35,6 +35,8 @@ struct WorldSession {
     world_revision: u64,
     lighting_revision: u64,
     player: PlayerPhysics,
+    fluid_queue: BTreeSet<(i32, i32, i32)>,
+    fluid_tick_counter: u8,
 }
 
 impl WorldSession {
@@ -79,8 +81,11 @@ impl WorldSession {
             world_revision: 0,
             lighting_revision: 0,
             player,
+            fluid_queue: BTreeSet::new(),
+            fluid_tick_counter: 0,
         };
         session.load_area(center)?;
+        seed_nearby_water(&mut session);
         let updated_player_tags = player_tags(&session.player, session.metadata.player.as_ref());
         session.metadata.player = Some(updated_player_tags);
         Ok(session)
@@ -872,9 +877,11 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeStepPlayer(
             pitch,
         );
         session.metadata.time = session.metadata.time.saturating_add(1);
-        // Chunk streaming is requested separately by the Android background worker.
-        // Never generate terrain or propagate light from the fixed-rate player tick.
-        session.player_state()
+        let changed = simulate_water_tick(session);
+        let dirty_chunks = changed_fluid_chunks(session, &changed);
+        let mut packed = session.player_state().to_vec();
+        packed.extend(dirty_chunks.into_iter().map(|value| value as f32));
+        packed
     };
     make_float_array(&mut env, &state)
 }
@@ -979,6 +986,252 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeGetPlayerStat
         }
     };
     make_float_array(&mut env, &state)
+}
+
+/// Alpha 1.2.6 water stores horizontal flow levels 0..7 and falling levels 8..15.
+fn queue_fluid_neighbourhood(session: &mut WorldSession, position: BlockPos) {
+    for dy in -1..=1 {
+        for dx in -1..=1 {
+            for dz in -1..=1 {
+                let y = position.y + dy;
+                if !(0..WORLD_HEIGHT as i32).contains(&y) {
+                    continue;
+                }
+                session.fluid_queue.insert((
+                    position.x + dx,
+                    y,
+                    position.z + dz,
+                ));
+            }
+        }
+    }
+}
+
+fn seed_nearby_water(session: &mut WorldSession) {
+    let center_x = session.player.x.floor() as i32;
+    let center_z = session.player.z.floor() as i32;
+    for x in (center_x - 8)..=(center_x + 8) {
+        for z in (center_z - 8)..=(center_z + 8) {
+            for y in 0..WORLD_HEIGHT as i32 {
+                let position = BlockPos::new(x, y, z);
+                if session.world.get_block(position).is_some_and(BlockId::is_water) {
+                    queue_fluid_neighbourhood(session, position);
+                }
+            }
+        }
+    }
+}
+
+fn water_can_flow_into(block: BlockId) -> bool {
+    block.is_air()
+        || matches!(block.raw(), 6 | 37..=40 | 50 | 51 | 55 | 59 | 63 | 65 | 68 | 69 | 75 | 76 | 77 | 78 | 83)
+}
+
+fn set_flowing_water(
+    session: &mut WorldSession,
+    position: BlockPos,
+    metadata: u8,
+    changed: &mut Vec<BlockPos>,
+) -> bool {
+    let Some(current) = session.world.get_block(position) else {
+        return false;
+    };
+    if !water_can_flow_into(current) && !current.is_water() {
+        return false;
+    }
+    let desired = if metadata >= 8 { metadata.min(15) } else { metadata.min(7) };
+    let previous_metadata = session.world.get_metadata(position).unwrap_or(0);
+    if current == BlockId::WATER_STILL && previous_metadata == 0 {
+        return false;
+    }
+    if current == BlockId::WATER_FLOWING {
+        let current_falling = previous_metadata >= 8;
+        let desired_falling = desired >= 8;
+        if current_falling && !desired_falling {
+            return false;
+        }
+        if current_falling == desired_falling && (previous_metadata & 7) <= (desired & 7) {
+            return false;
+        }
+    }
+    let _ = session.world.set_block(position, BlockId::WATER_FLOWING);
+    session.world.set_metadata(position, desired);
+    if current != BlockId::WATER_FLOWING || previous_metadata != desired {
+        changed.push(position);
+        queue_fluid_neighbourhood(session, position);
+        true
+    } else {
+        false
+    }
+}
+
+fn flow_water_at(session: &mut WorldSession, position: BlockPos, changed: &mut Vec<BlockPos>) {
+    let Some(block) = session.world.get_block(position) else {
+        return;
+    };
+    let metadata = session.world.get_metadata(position).unwrap_or(0);
+    if !block.is_water() {
+        if !block.is_air() {
+            return;
+        }
+        let neighbours = [
+            BlockPos::new(position.x - 1, position.y, position.z),
+            BlockPos::new(position.x + 1, position.y, position.z),
+            BlockPos::new(position.x, position.y, position.z - 1),
+            BlockPos::new(position.x, position.y, position.z + 1),
+        ];
+        let sources = neighbours
+            .iter()
+            .filter(|neighbour| {
+                session.world.get_block(**neighbour) == Some(BlockId::WATER_STILL)
+                    && session.world.get_metadata(**neighbour).unwrap_or(0) == 0
+            })
+            .count();
+        let below = BlockPos::new(position.x, position.y - 1, position.z);
+        let supported = session.world.get_block(below).is_some_and(|support| {
+            support.is_solid_for_player()
+                || (support == BlockId::WATER_STILL
+                    && session.world.get_metadata(below).unwrap_or(0) == 0)
+        });
+        if sources >= 2 && supported {
+            let _ = session.world.set_block(position, BlockId::WATER_STILL);
+            session.world.set_metadata(position, 0);
+            changed.push(position);
+            queue_fluid_neighbourhood(session, position);
+        }
+        return;
+    }
+
+    let below = BlockPos::new(position.x, position.y - 1, position.z);
+    let below_block = session.world.get_block(below);
+    let can_fall = below.y >= 0 && below_block.is_some_and(water_can_flow_into);
+    if can_fall {
+        let falling_level = if metadata >= 8 { metadata } else { metadata + 8 };
+        let _ = set_flowing_water(session, below, falling_level, changed);
+        return;
+    }
+
+    let mut best_horizontal: Option<u8> = None;
+    for neighbour in [
+        BlockPos::new(position.x - 1, position.y, position.z),
+        BlockPos::new(position.x + 1, position.y, position.z),
+        BlockPos::new(position.x, position.y, position.z - 1),
+        BlockPos::new(position.x, position.y, position.z + 1),
+    ] {
+        if !session.world.get_block(neighbour).is_some_and(BlockId::is_water) {
+            continue;
+        }
+        let neighbour_level = session.world.get_metadata(neighbour).unwrap_or(0);
+        let level = if neighbour_level >= 8 { 0 } else { neighbour_level & 7 };
+        best_horizontal = Some(best_horizontal.map_or(level, |best| best.min(level)));
+    }
+    let above = BlockPos::new(position.x, position.y + 1, position.z);
+    let from_above = session
+        .world
+        .get_block(above)
+        .filter(|above_block| above_block.is_water())
+        .map(|_| {
+            let above_metadata = session.world.get_metadata(above).unwrap_or(0);
+            if above_metadata >= 8 { above_metadata } else { above_metadata + 8 }
+        });
+
+    if let Some(falling) = from_above {
+        if block != BlockId::WATER_FLOWING || metadata != falling {
+            let _ = session.world.set_block(position, BlockId::WATER_FLOWING);
+            session.world.set_metadata(position, falling);
+            changed.push(position);
+            queue_fluid_neighbourhood(session, position);
+        }
+    } else if block == BlockId::WATER_FLOWING {
+        let Some(level) = best_horizontal else {
+            let _ = session.world.set_block(position, BlockId::AIR);
+            session.world.set_metadata(position, 0);
+            changed.push(position);
+            queue_fluid_neighbourhood(session, position);
+            return;
+        };
+        let next_level = level.saturating_add(1);
+        if next_level >= 8 {
+            let _ = session.world.set_block(position, BlockId::AIR);
+            session.world.set_metadata(position, 0);
+            changed.push(position);
+            queue_fluid_neighbourhood(session, position);
+            return;
+        }
+        if metadata != next_level {
+            session.world.set_metadata(position, next_level);
+            changed.push(position);
+        }
+    }
+
+    let current_level = if block == BlockId::WATER_STILL {
+        0
+    } else if let Some(falling) = from_above {
+        if falling >= 8 { 1 } else { (falling & 7).saturating_add(1) }
+    } else {
+        best_horizontal.unwrap_or(metadata & 7).saturating_add(1)
+    };
+    if current_level >= 8 {
+        return;
+    }
+
+    for neighbour in [
+        BlockPos::new(position.x - 1, position.y, position.z),
+        BlockPos::new(position.x + 1, position.y, position.z),
+        BlockPos::new(position.x, position.y, position.z - 1),
+        BlockPos::new(position.x, position.y, position.z + 1),
+    ] {
+        if let Some(neighbour_block) = session.world.get_block(neighbour) {
+            if water_can_flow_into(neighbour_block) || neighbour_block.is_water() {
+                let _ = set_flowing_water(session, neighbour, current_level, changed);
+            }
+        }
+    }
+}
+
+fn simulate_water_tick(session: &mut WorldSession) -> Vec<BlockPos> {
+    session.fluid_tick_counter = session.fluid_tick_counter.wrapping_add(1);
+    if session.fluid_tick_counter % 4 != 0 || session.fluid_queue.is_empty() {
+        return Vec::new();
+    }
+
+    const MAX_FLUID_UPDATES_PER_TICK: usize = 96;
+    let batch: Vec<_> = session
+        .fluid_queue
+        .iter()
+        .take(MAX_FLUID_UPDATES_PER_TICK)
+        .copied()
+        .collect();
+    for (x, y, z) in &batch {
+        session.fluid_queue.remove(&(*x, *y, *z));
+    }
+
+    let mut changed = Vec::new();
+    for (x, y, z) in batch {
+        flow_water_at(session, BlockPos::new(x, y, z), &mut changed);
+    }
+    changed.sort_by_key(|position| (position.x, position.y, position.z));
+    changed.dedup();
+    if !changed.is_empty() {
+        session.world_revision = session.world_revision.wrapping_add(1);
+    }
+    changed
+}
+
+fn changed_fluid_chunks(session: &WorldSession, changed: &[BlockPos]) -> Vec<i32> {
+    let mut positions = BTreeSet::new();
+    for position in changed {
+        let packed = dirty_mesh_chunk_coordinates(session, *position);
+        for pair in packed.chunks_exact(2) {
+            positions.insert((pair[0], pair[1]));
+        }
+    }
+    let mut result = Vec::with_capacity(positions.len() * 2);
+    for (x, z) in positions {
+        result.push(x);
+        result.push(z);
+    }
+    result
 }
 
 /// Finds the first non-air block on the player's five-block look ray and the
@@ -1112,6 +1365,7 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeBreakBlock(
         }
         session.world.set_metadata(target, 0);
         session.world_revision = session.world_revision.wrapping_add(1);
+        queue_fluid_neighbourhood(session, target);
         dirty_mesh_chunk_coordinates(session, target)
     };
     make_int_array(&mut env, &dirty_chunks)
@@ -1332,6 +1586,8 @@ mod player_tag_tests {
             world_revision: 0,
             lighting_revision: 0,
             player: PlayerPhysics::new(8.5, 64.0, 8.5),
+            fluid_queue: BTreeSet::new(),
+            fluid_tick_counter: 0,
         };
 
         let dirty = super::dirty_mesh_chunk_coordinates(&session, BlockPos::new(15, 20, 4));
