@@ -84,11 +84,10 @@ mod tests {
             random.next_int(5),
         ];
         assert_eq!(first, second);
-    }    #[test]
+    }
+    #[test]
     fn seed_zero_next_long_matches_java_util_random() {
         let mut random = JavaRandom::new(0);
         assert_eq!(random.next_long(), -4_962_768_465_676_381_896);
     }
-
-
 }

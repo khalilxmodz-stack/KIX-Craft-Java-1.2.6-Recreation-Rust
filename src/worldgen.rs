@@ -104,26 +104,13 @@ impl WorldGenerator {
 
         for local_x in 0..CHUNK_SIZE {
             for local_z in 0..CHUNK_SIZE {
-                let (cell_x, frac_x) = (
-                    local_x / 4,
-                    (local_x % 4) as f64 / 4.0,
-                );
-                let (cell_z, frac_z) = (
-                    local_z / 4,
-                    (local_z % 4) as f64 / 4.0,
-                );
+                let (cell_x, frac_x) = (local_x / 4, (local_x % 4) as f64 / 4.0);
+                let (cell_z, frac_z) = (local_z / 4, (local_z % 4) as f64 / 4.0);
                 let mut height = 0;
                 for y in (0..WORLD_HEIGHT).rev() {
                     let (cell_y, frac_y) = (y / 8, (y % 8) as f64 / 8.0);
-                    if interpolate_density(
-                        &density,
-                        cell_x,
-                        cell_y,
-                        cell_z,
-                        frac_x,
-                        frac_y,
-                        frac_z,
-                    ) > 0.0
+                    if interpolate_density(&density, cell_x, cell_y, cell_z, frac_x, frac_y, frac_z)
+                        > 0.0
                     {
                         height = y as i32;
                         break;
@@ -157,10 +144,8 @@ impl WorldGenerator {
             for grid_z in 0..DENSITY_XZ {
                 let gx = origin_grid_x + grid_x as i64;
                 let gz = origin_grid_z + grid_z as i64;
-                let climate_x =
-                    i64::from(position.x) * CHUNK_SIZE as i64 + (grid_x * 3 + 1) as i64;
-                let climate_z =
-                    i64::from(position.z) * CHUNK_SIZE as i64 + (grid_z * 3 + 1) as i64;
+                let climate_x = i64::from(position.x) * CHUNK_SIZE as i64 + (grid_x * 3 + 1) as i64;
+                let climate_z = i64::from(position.z) * CHUNK_SIZE as i64 + (grid_z * 3 + 1) as i64;
                 let (temperature, rainfall) = self.biomes.climate(climate_x, climate_z);
                 let humidity = temperature * rainfall;
                 let biome_weight = 1.0 - (1.0 - humidity).powi(4);
@@ -346,26 +331,20 @@ impl WorldGenerator {
                 let wx = origin_x + x as i64;
                 let wz = origin_z + z as i64;
                 let index = x * 16 + z;
-                noise_a[index] =
-                    self.noise
-                        .surface_a
-                        .sample(
-                            (origin_x + z as i64) as f64 * 0.03125,
-                            (origin_z + x as i64) as f64 * 0.03125,
-                            0.0,
-                        );
+                noise_a[index] = self.noise.surface_a.sample(
+                    (origin_x + z as i64) as f64 * 0.03125,
+                    (origin_z + x as i64) as f64 * 0.03125,
+                    0.0,
+                );
                 noise_b[index] =
                     self.noise
                         .surface_a
                         .sample(wz as f64 * 0.03125, 109.0134, wx as f64 * 0.03125);
-                noise_c[index] =
-                    self.noise
-                        .surface_b
-                        .sample(
-                            (origin_x + z as i64) as f64 * 0.0625,
-                            (origin_z + x as i64) as f64 * 0.0625,
-                            0.0,
-                        );
+                noise_c[index] = self.noise.surface_b.sample(
+                    (origin_x + z as i64) as f64 * 0.0625,
+                    (origin_z + x as i64) as f64 * 0.0625,
+                    0.0,
+                );
             }
         }
 
@@ -636,13 +615,7 @@ impl WorldGenerator {
                 let min_z = (z - radius).floor() as i32 - 1;
                 let max_z = (z + radius).floor() as i32 + 1;
 
-                if self.cave_box_intersects_target(
-                    target,
-                    min_x,
-                    max_x - 1,
-                    min_z,
-                    max_z - 1,
-                ) {
+                if self.cave_box_intersects_target(target, min_x, max_x - 1, min_z, max_z - 1) {
                     let mut has_water = false;
                     'liquid: for bx in min_x..max_x {
                         for bz in min_z..max_z {
@@ -794,10 +767,10 @@ impl WorldGenerator {
             for local_z in 0..16_u8 {
                 let world_x = origin_x + i64::from(local_x);
                 let world_z = origin_z + i64::from(local_z);
-                let tree_signal =
-                    self.noise
-                        .tree
-                        .sample_2d(world_x as f64 * 0.5, world_z as f64 * 0.5);
+                let tree_signal = self
+                    .noise
+                    .tree
+                    .sample_2d(world_x as f64 * 0.5, world_z as f64 * 0.5);
                 let density_hash = hash(self.seed ^ 0x5452_4545, world_x, world_z);
                 if density_hash % 173 != 0 || tree_signal < -0.35 {
                     continue;
@@ -1196,9 +1169,7 @@ fn carve_clay(
         let sine = f64::from(crate::trig::sin(
             step as f32 * core::f32::consts::PI / size as f32,
         ));
-        let width = (sine + 1.0)
-            * (random.next_double() * f64::from(size) / 16.0)
-            + 1.0;
+        let width = (sine + 1.0) * (random.next_double() * f64::from(size) / 16.0) + 1.0;
         let half = width / 2.0;
         for x in (cx - half) as i32..=(cx + half) as i32 {
             for y in (cy - half) as i32..=(cy + half) as i32 {

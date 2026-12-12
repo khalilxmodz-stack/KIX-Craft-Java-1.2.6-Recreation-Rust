@@ -34,8 +34,7 @@ impl Biome {
         let temperature = temperature.clamp(0.0, 1.0);
         let rainfall = rainfall.clamp(0.0, 1.0);
         // Alpha's biome lookup table quantizes climate values to 64×64 entries.
-        let lookup_temperature =
-            ((temperature * 63.0) as u32) as f32 / 63.0_f32;
+        let lookup_temperature = ((temperature * 63.0) as u32) as f32 / 63.0_f32;
         let lookup_rainfall = ((rainfall * 63.0) as u32) as f32 / 63.0_f32;
         let humidity = lookup_rainfall * lookup_temperature;
         let kind = if lookup_temperature < 0.1_f32 {
