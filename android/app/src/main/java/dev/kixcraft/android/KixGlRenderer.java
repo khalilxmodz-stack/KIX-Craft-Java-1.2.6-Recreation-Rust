@@ -597,12 +597,56 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
 
     private float[] buildClipBlock(int tile) {
         FloatBuilder builder = new FloatBuilder();
-        float[] rect = blockTileRect(tile);
-        float[][] uv = {rect, rect, rect, rect, rect, rect};
+        float[][] uv = blockFaceUvs(selectedBlockId, tile);
         appendBox(builder, 0.0f, 0.0f, 0.0f, 0.0f,
                 0.20f, -0.58f, 0.52f,
                 0.52f, -0.26f, 0.88f, uv);
         return builder.toArray();
+    }
+
+    private float[][] blockFaceUvs(int blockId, int fallbackTile) {
+        int front = fallbackTile;
+        int back = fallbackTile;
+        int left = fallbackTile;
+        int right = fallbackTile;
+        int top = fallbackTile;
+        int bottom = fallbackTile;
+        switch (blockId) {
+            case 2: // Grass block
+                front = back = left = right = 3;
+                top = 0;
+                bottom = 2;
+                break;
+            case 17: // Oak log
+                front = back = left = right = 20;
+                top = bottom = 21;
+                break;
+            case 46: // TNT
+                front = back = left = right = 8;
+                top = 9;
+                bottom = 10;
+                break;
+            case 47: // Bookshelf
+                front = back = left = right = 35;
+                top = bottom = 4;
+                break;
+            case 61:
+            case 62: // Furnace
+                front = back = left = right = 45;
+                top = bottom = 1;
+                break;
+            case 43: // Double slab
+                front = back = left = right = 5;
+                top = bottom = 6;
+                break;
+            default:
+                break;
+        }
+        return new float[][] {
+                blockTileRect(front), blockTileRect(back),
+                blockTileRect(left), blockTileRect(right),
+                blockTileRect(top), blockTileRect(bottom)
+        };
     }
 
     private float[] buildPlayerModelVertices() {
@@ -666,8 +710,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         float py = playerState[1];
         float pz = playerState[2];
         float yawRadians = (float) Math.toRadians(playerState[3]);
-        float[] rect = blockTileRect(selectedBlockTile);
-        float[][] uv = {rect, rect, rect, rect, rect, rect};
+        float[][] uv = blockFaceUvs(selectedBlockId, selectedBlockTile);
         appendBox(builder, px, py, pz, yawRadians,
                 0.38f, 0.83f, 0.12f, 0.64f, 1.09f, 0.38f, uv);
         return builder.toArray();
