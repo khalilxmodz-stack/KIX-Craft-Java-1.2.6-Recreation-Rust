@@ -314,10 +314,21 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
             GLES20.glDeleteBuffers(1, buffer, 0);
         }
 
-        // Queue uploads instead of meshing an entire 3x3 world in one frame.
-        for (Long key : activeChunkKeys) {
-            if (!gpuChunkMeshes.containsKey(key) && pendingChunkKeys.add(key)) {
-                pendingChunkMeshes.addLast(key);
+        // Upload the player's current chunk first, then work outwards so the nearby
+        // ground appears before distant terrain while the rest of the world streams in.
+        for (int radius = 0; radius <= CHUNK_RADIUS; radius++) {
+            for (int dx = -radius; dx <= radius; dx++) {
+                for (int dz = -radius; dz <= radius; dz++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dz)) != radius) {
+                        continue;
+                    }
+                    long key = chunkKey(currentChunkX + dx, currentChunkZ + dz);
+                    if (activeChunkKeys.contains(key)
+                            && !gpuChunkMeshes.containsKey(key)
+                            && pendingChunkKeys.add(key)) {
+                        pendingChunkMeshes.addLast(key);
+                    }
+                }
             }
         }
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
