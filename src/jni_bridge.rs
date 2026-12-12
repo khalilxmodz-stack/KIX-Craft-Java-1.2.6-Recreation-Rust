@@ -149,41 +149,6 @@ impl WorldSession {
             .map_err(|error| error.to_string())
     }
 
-    fn stream_to(&mut self, center: ChunkPos) -> Result<(), String> {
-        let center = ChunkPos::new(
-            center.x.clamp(-100_000, 100_000),
-            center.z.clamp(-100_000, 100_000),
-        );
-        // Player physics calls stream_to at 20 Hz. Regenerate and relight the area only
-        // when the player actually crosses into another X/Z chunk.
-        if center == self.center {
-            return Ok(());
-        }
-
-        let min_x = center.x.saturating_sub(self.radius);
-        let max_x = center.x.saturating_add(self.radius);
-        let min_z = center.z.saturating_sub(self.radius);
-        let max_z = center.z.saturating_add(self.radius);
-
-        let stale: Vec<_> = self
-            .world
-            .chunk_positions()
-            .filter(|position| {
-                position.x < min_x || position.x > max_x || position.z < min_z || position.z > max_z
-            })
-            .collect();
-
-        if !stale.is_empty() {
-            self.lighting = propagate_lighting(&self.world);
-            for position in stale {
-                self.save_chunk_with_lighting(position, &self.lighting)?;
-                self.world.remove_chunk(position);
-            }
-        }
-        self.world_revision = self.world_revision.wrapping_add(1);
-        self.load_area(center)
-    }
-
     fn save_world(&mut self) -> Result<(), String> {
         self.lighting = propagate_lighting(&self.world);
         self.lighting_revision = self.world_revision;
@@ -401,6 +366,133 @@ fn render_assets() -> Result<&'static RenderAssets, String> {
         Ok(assets) => Ok(assets),
         Err(error) => Err(error.clone()),
     }
+}
+
+/// Builds a new streaming window off the simulation/render locks.
+/// Terrain generation, disk reads, lighting and stale-chunk saves all happen on the caller's
+/// worker thread; the live session is locked only to take a snapshot and publish the result.
+fn stream_world_to(center: ChunkPos) -> Result<(ChunkPos, Vec<i32>), String> {
+    let center = ChunkPos::new(
+        center.x.clamp(-100_000, 100_000),
+        center.z.clamp(-100_000, 100_000),
+    );
+
+    let (
+        store_root,
+        generator,
+        radius,
+        base_center,
+        base_revision,
+        mut world_snapshot,
+        old_lighting,
+        world_time,
+    ) = {
+        let guard = world_session()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(session) = guard.as_ref() else {
+            return Err("world is not initialized".to_owned());
+        };
+        if center == session.center {
+            return Ok((session.center, session.packed_positions()));
+        }
+        (
+            session.store.root().to_path_buf(),
+            session.generator.clone(),
+            session.radius,
+            session.center,
+            session.world_revision,
+            session.world.clone(),
+            session.lighting.clone(),
+            session.metadata.time,
+        )
+    };
+
+    let store = LegacyWorldStore::new(store_root);
+    let min_x = center.x.saturating_sub(radius);
+    let max_x = center.x.saturating_add(radius);
+    let min_z = center.z.saturating_sub(radius);
+    let max_z = center.z.saturating_add(radius);
+
+    // Load persisted chunks outside the session lock before population. Existing player
+    // edits remain authoritative and neighbouring Alpha features can still cross chunk edges.
+    for x in min_x..=max_x {
+        for z in min_z..=max_z {
+            let position = ChunkPos::new(x, z);
+            if world_snapshot.get_chunk(position).is_some() {
+                continue;
+            }
+            if let Some(stored) = store
+                .load_chunk(position)
+                .map_err(|error| error.to_string())?
+            {
+                world_snapshot.insert_chunk(stored.chunk);
+            }
+        }
+    }
+
+    let generated = generator.generate_area_with_existing(center, radius, &world_snapshot);
+    let new_lighting = propagate_lighting(&generated);
+
+    let stale_chunks: Vec<_> = world_snapshot
+        .chunk_positions()
+        .filter(|position| {
+            position.x < min_x
+                || position.x > max_x
+                || position.z < min_z
+                || position.z > max_z
+        })
+        .filter_map(|position| {
+            world_snapshot
+                .get_chunk(position)
+                .cloned()
+                .map(|chunk| (position, chunk))
+        })
+        .collect();
+
+    let packed_positions = {
+        let mut guard = world_session()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(session) = guard.as_mut() else {
+            return Err("world was closed while streaming".to_owned());
+        };
+
+        // If the player moved again or block edits happened while generation was running,
+        // discard this stale preparation. The renderer will request the newest center.
+        if session.center != base_center
+            || session.world_revision != base_revision
+            || session.player.chunk_position() != center
+        {
+            return Ok((session.center, session.packed_positions()));
+        }
+
+        session.world = generated;
+        session.lighting = new_lighting;
+        session.center = center;
+        session.world_revision = session.world_revision.wrapping_add(1);
+        session.lighting_revision = session.world_revision;
+        session.packed_positions()
+    };
+
+    // Save chunks that left the active window after publication, without blocking player ticks.
+    for (position, chunk) in stale_chunks {
+        let mut stored = store
+            .load_chunk(position)
+            .map_err(|error| error.to_string())?
+            .unwrap_or_else(|| StoredChunk::new(position));
+        stored.chunk = chunk;
+        update_chunk_metadata(&mut stored, world_time);
+        if let Some(light) = old_lighting.get(&position) {
+            stored.write_nibble_array("SkyLight", light.sky.clone());
+            stored.write_nibble_array("BlockLight", light.block.clone());
+        }
+        store
+            .save_chunk(&stored)
+            .map_err(|error| error.to_string())?;
+    }
+
+    Ok((center, packed_positions))
 }
 
 fn find_spawn(generator: &WorldGenerator) -> BlockPos {
@@ -666,6 +758,30 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeGetChunkPosit
 }
 
 #[no_mangle]
+pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeStreamWorld(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    center_x: jint,
+    center_z: jint,
+) -> jintArray {
+    match stream_world_to(ChunkPos::new(center_x, center_z)) {
+        Ok((center, positions)) => {
+            // Prefix the committed center so Java can distinguish a successful request
+            // from one discarded because the player moved or edited terrain meanwhile.
+            let mut result = Vec::with_capacity(positions.len() + 2);
+            result.push(center.x);
+            result.push(center.z);
+            result.extend(positions);
+            make_int_array(&mut env, &result)
+        }
+        Err(error) => {
+            throw_java_error(&mut env, &error);
+            std::ptr::null_mut()
+        }
+    }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeBuildChunkMesh(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
@@ -778,11 +894,8 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeStepPlayer(
             pitch,
         );
         session.metadata.time = session.metadata.time.saturating_add(1);
-        let center = session.player.chunk_position();
-        if let Err(error) = session.stream_to(center) {
-            throw_java_error(&mut env, &error);
-            return std::ptr::null_mut();
-        }
+        // Chunk streaming is requested separately by the Android background worker.
+        // Never generate terrain or propagate light from the fixed-rate player tick.
         session.player_state()
     };
     make_float_array(&mut env, &state)
