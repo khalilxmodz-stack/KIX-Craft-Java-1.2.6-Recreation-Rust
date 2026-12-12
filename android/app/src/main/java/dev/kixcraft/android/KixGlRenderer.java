@@ -133,6 +133,11 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
     private int fogStartLocation;
     private int fogEndLocation;
     private float[] projection = identity();
+    private float[] viewModelProjection = identity();
+    private float walkPhase;
+    private float walkSwing;
+    private float walkBlend;
+    private float walkBob;
     private float yaw;
     private float pitch;
     private float cameraDistance = 0.18f;
@@ -304,8 +309,11 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         int safeWidth = Math.max(width, 1);
         int safeHeight = Math.max(height, 1);
         GLES20.glViewport(0, 0, safeWidth, safeHeight);
-        projection = perspective((float) safeWidth / (float) safeHeight,
+        float aspect = (float) safeWidth / (float) safeHeight;
+        projection = perspective(aspect,
                 (float) Math.toRadians(fieldOfView), 0.05f, 320.0f);
+        viewModelProjection = perspective(aspect,
+                (float) Math.toRadians(68.0f), 0.05f, 8.0f);
     }
 
     @Override
@@ -323,6 +331,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
                     moveForward, moveStrafe, jumpHeld, yaw, pitch));
             tickAccumulator -= 0.05;
         }
+        updateWalkAnimation((float) elapsed);
 
         processCompletedWorldStream();
         requestWorldStreamBeforeLeavingLoadedWindow();
@@ -387,6 +396,25 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         } else {
             renderFirstPersonHand();
         }
+    }
+
+    private void updateWalkAnimation(float elapsed) {
+        float velocityX = playerState[6];
+        float velocityZ = playerState[8];
+        float horizontalSpeed = (float) Math.sqrt(
+                velocityX * velocityX + velocityZ * velocityZ);
+        boolean grounded = playerState[5] > 0.5f;
+        float targetBlend = grounded && horizontalSpeed > 0.018f
+                ? clamp(horizontalSpeed / 0.105f, 0.0f, 1.0f) : 0.0f;
+        walkBlend += (targetBlend - walkBlend) * clamp(elapsed * 12.0f, 0.0f, 1.0f);
+        if (walkBlend < 0.001f) {
+            walkBlend = 0.0f;
+        }
+        if (walkBlend > 0.0f) {
+            walkPhase += elapsed * (7.5f + horizontalSpeed * 16.0f);
+        }
+        walkSwing = (float) Math.sin(walkPhase) * walkBlend;
+        walkBob = (float) Math.abs(Math.cos(walkPhase * 2.0f)) * 0.018f * walkBlend;
     }
 
     private void requestWorldStreamBeforeLeavingLoadedWindow() {
@@ -551,15 +579,24 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
     }
 
     private void renderFirstPersonHand() {
-        GLES20.glDisable(GLES20.GL_DEPTH_TEST);
-        float[] screenMatrix = identity();
-        drawBuffer(heldArmBuffer, heldArmVertexCount, skinTextureId,
-                screenMatrix, 0.0f, 0.0f, 0.0f, 1000.0f, 1001.0f);
-        if (selectedBlockId > 0) {
-            drawBuffer(heldBlockBuffer, heldBlockVertexCount, textureId,
-                    screenMatrix, 0.0f, 0.0f, 0.0f, 1000.0f, 1001.0f);
-        }
+        // Clear only depth so the view model stays in front of the world while its own
+        // six textured faces still depth-test correctly against one another.
+        GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT);
         GLES20.glEnable(GLES20.GL_DEPTH_TEST);
+        float swing = walkSwing * 0.48f;
+        float[] armVertices = animateHeldModel(buildClipArm(), swing, walkBob);
+        heldArmVertexCount = armVertices.length / FLOATS_PER_VERTEX;
+        uploadVertices(heldArmBuffer, armVertices, GLES20.GL_DYNAMIC_DRAW);
+        drawBuffer(heldArmBuffer, heldArmVertexCount, skinTextureId,
+                viewModelProjection, 0.0f, 0.0f, 0.0f, 1000.0f, 1001.0f);
+        if (selectedBlockId > 0) {
+            float[] blockVertices = animateHeldModel(
+                    buildClipBlock(selectedBlockTile), swing, walkBob);
+            heldBlockVertexCount = blockVertices.length / FLOATS_PER_VERTEX;
+            uploadVertices(heldBlockBuffer, blockVertices, GLES20.GL_DYNAMIC_DRAW);
+            drawBuffer(heldBlockBuffer, heldBlockVertexCount, textureId,
+                    viewModelProjection, 0.0f, 0.0f, 0.0f, 1000.0f, 1001.0f);
+        }
     }
 
     private void renderThirdPersonPlayer(
@@ -589,18 +626,20 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
                 pixelRect(44, 16, 4, 4, 64, 32),
                 pixelRect(48, 16, 4, 4, 64, 32)
         };
+        // Camera-space cuboid: a real perspective view model rather than a flat HUD quad.
         appendBox(builder, 0.0f, 0.0f, 0.0f, 0.0f,
-                0.42f, -1.04f, 0.08f,
-                0.78f, -0.22f, 0.58f, uv);
+                0.34f, -0.70f, -1.26f,
+                0.64f, -0.05f, -0.92f, uv);
         return builder.toArray();
     }
 
     private float[] buildClipBlock(int tile) {
         FloatBuilder builder = new FloatBuilder();
         float[][] uv = blockFaceUvs(selectedBlockId, tile);
+        // Full six-sided cube held slightly in front of the forearm.
         appendBox(builder, 0.0f, 0.0f, 0.0f, 0.0f,
-                0.20f, -0.58f, 0.52f,
-                0.52f, -0.26f, 0.88f, uv);
+                0.23f, -0.42f, -1.00f,
+                0.53f, -0.12f, -0.70f, uv);
         return tintHeldBlock(builder.toArray());
     }
 
@@ -649,6 +688,33 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         };
     }
 
+    private float[] animateHeldModel(float[] source, float swing, float bob) {
+        float[] result = source.clone();
+        float pivotX = 0.43f;
+        float pivotY = -0.08f;
+        float pivotZ = -0.98f;
+        float angle = swing * 0.72f;
+        float cosX = (float) Math.cos(angle);
+        float sinX = (float) Math.sin(angle);
+        float roll = -swing * 0.10f;
+        float cosZ = (float) Math.cos(roll);
+        float sinZ = (float) Math.sin(roll);
+        for (int vertex = 0; vertex < result.length / FLOATS_PER_VERTEX; vertex++) {
+            int offset = vertex * FLOATS_PER_VERTEX;
+            float x = result[offset] - pivotX;
+            float y = result[offset + 1] - pivotY;
+            float z = result[offset + 2] - pivotZ;
+            float rotatedY = y * cosX - z * sinX;
+            float rotatedZ = y * sinX + z * cosX;
+            float rotatedX = x * cosZ - rotatedY * sinZ;
+            float finalY = x * sinZ + rotatedY * cosZ;
+            result[offset] = pivotX + rotatedX;
+            result[offset + 1] = pivotY + finalY + bob;
+            result[offset + 2] = pivotZ + rotatedZ;
+        }
+        return result;
+    }
+
     private float[] buildPlayerModelVertices() {
         FloatBuilder builder = new FloatBuilder();
         float px = playerState[0];
@@ -693,14 +759,19 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
                 -0.25f, 1.38f, -0.25f, 0.25f, 1.88f, 0.25f, head);
         appendBox(builder, px, py, pz, yawRadians,
                 -0.25f, 0.66f, -0.125f, 0.25f, 1.41f, 0.125f, body);
-        appendBox(builder, px, py, pz, yawRadians,
-                -0.50f, 0.66f, -0.125f, -0.25f, 1.41f, 0.125f, arm);
-        appendBox(builder, px, py, pz, yawRadians,
-                0.25f, 0.66f, -0.125f, 0.50f, 1.41f, 0.125f, arm);
-        appendBox(builder, px, py, pz, yawRadians,
-                -0.25f, 0.0f, -0.125f, 0.0f, 0.75f, 0.125f, leg);
-        appendBox(builder, px, py, pz, yawRadians,
-                0.0f, 0.0f, -0.125f, 0.25f, 0.75f, 0.125f, leg);
+        float gait = walkSwing * 0.62f;
+        appendRotatedBox(builder, px, py, pz, yawRadians,
+                -0.50f, 0.66f, -0.125f, -0.25f, 1.41f, 0.125f,
+                -0.375f, 1.35f, 0.0f, -gait, arm);
+        appendRotatedBox(builder, px, py, pz, yawRadians,
+                0.25f, 0.66f, -0.125f, 0.50f, 1.41f, 0.125f,
+                0.375f, 1.35f, 0.0f, gait, arm);
+        appendRotatedBox(builder, px, py, pz, yawRadians,
+                -0.25f, 0.0f, -0.125f, 0.0f, 0.75f, 0.125f,
+                -0.125f, 0.75f, 0.0f, gait, leg);
+        appendRotatedBox(builder, px, py, pz, yawRadians,
+                0.0f, 0.0f, -0.125f, 0.25f, 0.75f, 0.125f,
+                0.125f, 0.75f, 0.0f, -gait, leg);
         return builder.toArray();
     }
 
@@ -711,8 +782,10 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         float pz = playerState[2];
         float yawRadians = (float) Math.toRadians(playerState[3]);
         float[][] uv = blockFaceUvs(selectedBlockId, selectedBlockTile);
-        appendBox(builder, px, py, pz, yawRadians,
-                0.38f, 0.83f, 0.12f, 0.64f, 1.09f, 0.38f, uv);
+        float armSwing = walkSwing * 0.62f;
+        appendRotatedBox(builder, px, py, pz, yawRadians,
+                0.38f, 0.83f, 0.12f, 0.64f, 1.09f, 0.38f,
+                0.375f, 1.35f, 0.0f, armSwing, uv);
         return tintHeldBlock(builder.toArray());
     }
 
@@ -745,6 +818,18 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
             float minX, float minY, float minZ,
             float maxX, float maxY, float maxZ,
             float[][] uvRects) {
+        appendRotatedBox(builder, originX, originY, originZ, yawRadians,
+                minX, minY, minZ, maxX, maxY, maxZ,
+                0.0f, 0.0f, 0.0f, 0.0f, uvRects);
+    }
+
+    private void appendRotatedBox(
+            FloatBuilder builder,
+            float originX, float originY, float originZ, float yawRadians,
+            float minX, float minY, float minZ,
+            float maxX, float maxY, float maxZ,
+            float pivotX, float pivotY, float pivotZ, float rotationX,
+            float[][] uvRects) {
         float[][][] faces = {
                 {{minX, minY, maxZ}, {maxX, minY, maxZ},
                         {maxX, maxY, maxZ}, {minX, maxY, maxZ}},
@@ -759,6 +844,11 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
                 {{minX, minY, minZ}, {maxX, minY, minZ},
                         {maxX, minY, maxZ}, {minX, minY, maxZ}}
         };
+        float[] faceShades = {0.90f, 0.65f, 0.78f, 0.82f, 1.0f, 0.55f};
+        float cosX = (float) Math.cos(rotationX);
+        float sinX = (float) Math.sin(rotationX);
+        float cosYaw = (float) Math.cos(yawRadians);
+        float sinYaw = (float) Math.sin(yawRadians);
         int[] order = {0, 1, 2, 0, 2, 3};
         for (int face = 0; face < faces.length; face++) {
             float[] uv = uvRects[face];
@@ -772,12 +862,15 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
                 float x = faces[face][index][0];
                 float y = faces[face][index][1];
                 float z = faces[face][index][2];
-                float worldX = originX + x * (float) Math.cos(yawRadians)
-                        - z * (float) Math.sin(yawRadians);
-                float worldZ = originZ + x * (float) Math.sin(yawRadians)
-                        + z * (float) Math.cos(yawRadians);
-                builder.add(worldX, originY + y, worldZ,
-                        faceUv[index][0], faceUv[index][1], 1.0f, 1.0f, 1.0f, 1.0f);
+                float relativeY = y - pivotY;
+                float relativeZ = z - pivotZ;
+                float rotatedY = pivotY + relativeY * cosX - relativeZ * sinX;
+                float rotatedZ = pivotZ + relativeY * sinX + relativeZ * cosX;
+                float worldX = originX + x * cosYaw - rotatedZ * sinYaw;
+                float worldZ = originZ + x * sinYaw + rotatedZ * cosYaw;
+                builder.add(worldX, originY + rotatedY, worldZ,
+                        faceUv[index][0], faceUv[index][1],
+                        faceShades[face], 1.0f, 1.0f, 1.0f);
             }
         }
     }

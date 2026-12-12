@@ -6,6 +6,8 @@ import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.PorterDuff;
 import android.graphics.Typeface;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
@@ -53,8 +55,10 @@ final class BlockInventory {
     private final Map<Integer, Bitmap> iconCache = new HashMap<>();
     private final SharedPreferences preferences;
     private final Bitmap atlas;
+    private final Bitmap hotbarStrip;
+    private final Bitmap selectedSlotOverlay;
+    private final Bitmap inventoryBackground;
     private final FrameLayout inventoryPanel;
-    private final TextView inventoryTitle;
     private int selectedHotbarSlot;
 
     BlockInventory(Activity activity, FrameLayout root, SelectionListener listener) {
@@ -62,14 +66,20 @@ final class BlockInventory {
         this.listener = listener;
         this.preferences = activity.getSharedPreferences("kix_craft_inventory", 0);
         this.atlas = loadAtlas();
+        Bitmap guiAtlas = loadGuiBitmap("gui.png");
+        this.hotbarStrip = Bitmap.createBitmap(guiAtlas, 0, 0, 182, 22);
+        this.selectedSlotOverlay = Bitmap.createBitmap(guiAtlas, 0, 32, 24, 24);
+        guiAtlas.recycle();
+        Bitmap inventoryAtlas = loadGuiBitmap("inventory.png");
+        this.inventoryBackground = Bitmap.createBitmap(inventoryAtlas, 0, 0, 176, 166);
+        inventoryAtlas.recycle();
         seedItems();
         loadSavedInventory();
 
         LinearLayout bottomBar = new LinearLayout(activity);
         bottomBar.setOrientation(LinearLayout.HORIZONTAL);
         bottomBar.setGravity(Gravity.CENTER);
-        bottomBar.setPadding(dp(5), dp(5), dp(5), dp(5));
-        bottomBar.setBackground(background(0xB9182735, 0x887F9BAF, dp(9)));
+        bottomBar.setPadding(dp(3), dp(2), dp(3), dp(2));
 
         Button inventoryButton = new Button(activity);
         inventoryButton.setText("INV");
@@ -81,17 +91,41 @@ final class BlockInventory {
         inventoryButton.setMinHeight(dp(40));
         inventoryButton.setMinimumHeight(dp(40));
         inventoryButton.setPadding(dp(2), 0, dp(2), 0);
-        inventoryButton.setBackground(background(0xDD176B8A, 0xFFE1F5FE, dp(7)));
+        inventoryButton.setBackground(background(0xDD3B3328, 0xFFE2D6BB, dp(2)));
         bottomBar.addView(inventoryButton, new LinearLayout.LayoutParams(dp(42), dp(40)));
 
+        android.util.DisplayMetrics metrics = activity.getResources().getDisplayMetrics();
+        float hotbarScale = Math.min(metrics.density * 2.0f,
+                Math.max(1.0f, (metrics.widthPixels - dp(64)) / 182.0f));
+        int hotbarWidth = Math.round(182.0f * hotbarScale);
+        int hotbarHeight = Math.round(22.0f * hotbarScale);
+        FrameLayout hotbarFrame = new FrameLayout(activity);
+        LinearLayout.LayoutParams hotbarParams =
+                new LinearLayout.LayoutParams(hotbarWidth, hotbarHeight);
+        hotbarParams.leftMargin = dp(4);
+        bottomBar.addView(hotbarFrame, hotbarParams);
+
+        ImageView hotbarImage = new ImageView(activity);
+        hotbarImage.setImageBitmap(hotbarStrip);
+        hotbarImage.setScaleType(ImageView.ScaleType.FIT_XY);
+        hotbarFrame.addView(hotbarImage, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+
+        LinearLayout hotbarSlots = new LinearLayout(activity);
+        hotbarSlots.setOrientation(LinearLayout.HORIZONTAL);
+        hotbarSlots.setPadding(Math.max(1, hotbarWidth / 182), 0,
+                Math.max(1, hotbarWidth / 182), 0);
+        hotbarFrame.addView(hotbarSlots, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
         for (int i = 0; i < HOTBAR_COUNT; i++) {
             final int index = i;
             FrameLayout cell = createSlotCell(i, true);
             hotbarCells[i] = cell;
             LinearLayout.LayoutParams params =
-                    new LinearLayout.LayoutParams(dp(40), dp(40));
-            params.leftMargin = dp(2);
-            bottomBar.addView(cell, params);
+                    new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.0f);
+            hotbarSlots.addView(cell, params);
             cell.setOnClickListener(view -> selectSlot(index));
         }
 
@@ -102,67 +136,63 @@ final class BlockInventory {
         bottomParams.setMargins(dp(8), dp(8), dp(8), dp(10));
         root.addView(bottomBar, bottomParams);
 
+        android.util.DisplayMetrics panelMetrics = activity.getResources().getDisplayMetrics();
+        float panelScale = Math.min(panelMetrics.widthPixels * 0.84f / 176.0f,
+                panelMetrics.heightPixels * 0.84f / 166.0f);
+        panelScale = Math.max(1.0f, panelScale);
+        int panelWidth = Math.round(176.0f * panelScale);
+        int panelHeight = Math.round(166.0f * panelScale);
+        int slotSize = Math.round(18.0f * panelScale);
+
         inventoryPanel = new FrameLayout(activity);
-        inventoryPanel.setPadding(dp(12), dp(10), dp(12), dp(10));
-        inventoryPanel.setBackground(background(0xF0182735, 0xFF9AB8CB, dp(12)));
         inventoryPanel.setVisibility(View.GONE);
-
-        LinearLayout panelContent = new LinearLayout(activity);
-        panelContent.setOrientation(LinearLayout.VERTICAL);
-        FrameLayout.LayoutParams contentParams = new FrameLayout.LayoutParams(
+        inventoryPanel.setElevation(dp(8));
+        ImageView inventoryImage = new ImageView(activity);
+        inventoryImage.setImageBitmap(inventoryBackground);
+        inventoryImage.setScaleType(ImageView.ScaleType.FIT_XY);
+        inventoryPanel.addView(inventoryImage, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT);
-        inventoryPanel.addView(panelContent, contentParams);
-
-        LinearLayout header = new LinearLayout(activity);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        inventoryTitle = new TextView(activity);
-        inventoryTitle.setText("INVENTORY");
-        inventoryTitle.setTextColor(Color.WHITE);
-        inventoryTitle.setTextSize(15.0f);
-        inventoryTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        header.addView(inventoryTitle, new LinearLayout.LayoutParams(
-                0, dp(36), 1.0f));
+                FrameLayout.LayoutParams.MATCH_PARENT));
 
         Button close = new Button(activity);
-        close.setText("X");
-        close.setTextColor(Color.WHITE);
-        close.setTextSize(12.0f);
+        close.setText("×");
+        close.setTextColor(0xFF222222);
+        close.setTextSize(14.0f);
         close.setAllCaps(false);
-        close.setMinWidth(dp(42));
-        close.setMinimumWidth(dp(42));
-        close.setMinHeight(dp(34));
-        close.setMinimumHeight(dp(34));
-        close.setBackground(background(0xDD344B5C, 0xFF9AB8CB, dp(7)));
+        close.setMinWidth(0);
+        close.setMinimumWidth(0);
+        close.setMinHeight(0);
+        close.setMinimumHeight(0);
+        close.setPadding(0, 0, 0, 0);
+        close.setBackground(background(0xAAEEEEEE, 0xFF555555, dp(2)));
+        FrameLayout.LayoutParams closeParams = new FrameLayout.LayoutParams(
+                Math.round(18.0f * panelScale), Math.round(18.0f * panelScale),
+                Gravity.TOP | Gravity.RIGHT);
+        closeParams.setMargins(0, Math.round(4.0f * panelScale),
+                Math.round(4.0f * panelScale), 0);
+        inventoryPanel.addView(close, closeParams);
         close.setOnClickListener(view -> setOpen(false));
-        header.addView(close, new LinearLayout.LayoutParams(dp(42), dp(34)));
-        panelContent.addView(header);
 
-        GridLayout grid = new GridLayout(activity);
-        grid.setColumnCount(6);
-        grid.setRowCount(6);
-        grid.setUseDefaultMargins(false);
-        grid.setAlignmentMode(GridLayout.ALIGN_BOUNDS);
-        LinearLayout.LayoutParams gridParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.0f);
-        gridParams.topMargin = dp(8);
-        panelContent.addView(grid, gridParams);
-
-        for (int i = 0; i < SLOT_COUNT; i++) {
-            final int index = i;
-            FrameLayout cell = createSlotCell(i, false);
-            inventoryCells[i] = cell;
-            GridLayout.LayoutParams params = new GridLayout.LayoutParams();
-            params.width = dp(40);
-            params.height = dp(40);
-            params.setMargins(dp(2), dp(2), dp(2), dp(2));
-            grid.addView(cell, params);
+        // Alpha inventory: 27 storage slots above the nine-slot hotbar.
+        for (int displayIndex = 0; displayIndex < SLOT_COUNT; displayIndex++) {
+            int slotIndex = displayIndex < 27 ? displayIndex + HOTBAR_COUNT
+                    : displayIndex - 27;
+            int column = displayIndex % HOTBAR_COUNT;
+            int row = displayIndex < 27 ? displayIndex / HOTBAR_COUNT : 3;
+            int yPixels = displayIndex < 27 ? 83 + row * 18 : 141;
+            FrameLayout cell = createSlotCell(slotIndex, false);
+            inventoryCells[slotIndex] = cell;
+            FrameLayout.LayoutParams cellParams = new FrameLayout.LayoutParams(slotSize, slotSize,
+                    Gravity.TOP | Gravity.LEFT);
+            cellParams.leftMargin = Math.round((7.0f + column * 18.0f) * panelScale);
+            cellParams.topMargin = Math.round(yPixels * panelScale);
+            inventoryPanel.addView(cell, cellParams);
+            final int index = slotIndex;
             cell.setOnClickListener(view -> clickInventorySlot(index));
         }
 
         FrameLayout.LayoutParams panelParams = new FrameLayout.LayoutParams(
-                dp(300), dp(316), Gravity.CENTER);
+                panelWidth, panelHeight, Gravity.CENTER);
         root.addView(inventoryPanel, panelParams);
 
         inventoryButton.setOnClickListener(view ->
@@ -248,9 +278,25 @@ final class BlockInventory {
         }
     }
 
+    private Bitmap loadGuiBitmap(String name) {
+        try (InputStream stream = activity.getAssets().open(name)) {
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inScaled = false;
+            options.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            Bitmap bitmap = BitmapFactory.decodeStream(stream, null, options);
+            if (bitmap == null || bitmap.getWidth() != 256 || bitmap.getHeight() != 256) {
+                throw new IllegalStateException(name + " must be a 256x256 PNG");
+            }
+            return bitmap;
+        } catch (IOException exception) {
+            throw new IllegalStateException("Could not load " + name, exception);
+        }
+    }
+
     private FrameLayout createSlotCell(int index, boolean hotbar) {
         FrameLayout cell = new FrameLayout(activity);
-        cell.setBackground(slotBackground(hotbar && index == selectedHotbarSlot));
+        cell.setBackground(hotbar && index == selectedHotbarSlot
+                ? slotBackground(true) : slotBackground(false));
 
         ImageView icon = new ImageView(activity);
         icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -413,14 +459,19 @@ final class BlockInventory {
 
     private void setOpen(boolean open) {
         inventoryPanel.setVisibility(open ? View.VISIBLE : View.GONE);
-        inventoryTitle.setText(open ? "INVENTORY" : "");
     }
 
-    private GradientDrawable slotBackground(boolean selected) {
-        return background(
-                selected ? 0xDD28485D : 0xBB182B3B,
-                selected ? 0xFFFFD54F : 0xFF7894A8,
-                dp(5));
+    private Drawable slotBackground(boolean selected) {
+        if (selected) {
+            BitmapDrawable drawable = new BitmapDrawable(
+                    activity.getResources(), selectedSlotOverlay);
+            drawable.setFilterBitmap(false);
+            return drawable;
+        }
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(0x08000000);
+        drawable.setCornerRadius(0.0f);
+        return drawable;
     }
 
     private GradientDrawable background(int fill, int stroke, int radius) {

@@ -36,6 +36,8 @@ jobs:
         run: |
           mkdir -p android/app/src/main/assets
           cp texture/mob/char.png android/app/src/main/assets/char.png
+          cp texture/gui/gui.png android/app/src/main/assets/gui.png
+          cp texture/gui/inventory.png android/app/src/main/assets/inventory.png
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
