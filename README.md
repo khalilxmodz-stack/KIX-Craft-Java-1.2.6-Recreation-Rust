@@ -79,6 +79,8 @@ Implemented controls and behaviour:
 - Double-tap to reset camera orientation.
 - Player dimensions are 0.6×1.8 blocks, with a 1.62-block eye offset.
 - Gravity, jumping, ground/air drag, water/lava detection and first-pass fluid movement.
+- A queued water simulation updates on world ticks, prioritizes downward flow, spreads horizontally using legacy fluid metadata levels, and refreshes affected chunk meshes. It is an initial flowing-water implementation; full Alpha liquid parity and fluid physics are not yet proven.
+- A first-pass ten-heart HUD reads the original `texture/gui/icons.png` sprites; current player health is displayed on the 0–20 scale.
 - Ground acceleration uses the support block's slipperiness (0.6 normally, 0.98 on ice) and the Alpha-style acceleration factor.
 - BREAK and PLACE controls raycast up to five blocks. The target ray checks supported collision AABBs and metadata.
 - BREAK removes the targeted non-bedrock block.
@@ -87,7 +89,7 @@ Implemented controls and behaviour:
 
 The renderer supports a third-person player model using the included `char.png` skin, plus a first-person held-block display when the camera is close. The first-person arm is intentionally hidden.
 
-The current movement/physics implementation is still a first pass. Water/lava swimming and buoyancy, ladder climbing, knockback, entity collisions/interactions, complete health HUD/death/respawn behaviour and tick-by-tick comparisons against the original client remain to be implemented or verified.
+The current movement/physics implementation is still a first pass. Water/lava swimming and buoyancy, ladder climbing, knockback, entity collisions/interactions, death/respawn behaviour and tick-by-tick comparisons against the original client remain to be implemented or verified.
 
 ## Inventory and hotbar
 
@@ -99,10 +101,13 @@ The Android interface currently provides:
 - Stack counts and a visible selected-slot highlight.
 - Selection of hotbar slots and swapping items between the main inventory and the selected hotbar slot.
 - A creative-style starter set of block stacks.
+- A front-facing player preview drawn from the classic `char.png` skin inside the inventory panel.
 - Placement of the currently selected block; the stack count decreases only when placement succeeds.
-- Local persistence of slot contents, stack counts and the selected hotbar slot using Android `SharedPreferences`.
+- Local persistence of player inventory slot contents, stack counts and the selected hotbar slot using Android `SharedPreferences`.
+- A **27-slot chest** interface. The **OPEN** action reads the targeted chest, and clicking a chest slot swaps it with the selected hotbar slot.
+- Chest contents are stored under the custom `RMCChests` compound in the world's `level.dat` metadata, keyed by chest block coordinates; updates are saved immediately.
 
-This is an initial creative-style block inventory, not the complete original Alpha inventory/survival system. Item drops, collecting items from the world, death drops, world-NBT inventory storage, crafting recipes and survival inventory rules are not implemented yet.
+This is an initial creative-style block inventory, not the complete original Alpha inventory/survival system. Player inventory is still stored separately from the world's Player NBT Inventory list, and chest contents use RMC's custom world metadata rather than an original Alpha chest tile-entity NBT implementation. Item drops, collecting items from the world, death drops, crafting recipes and survival inventory rules are not implemented yet.
 
 ## Textures and block rendering
 
@@ -112,6 +117,7 @@ This is an initial creative-style block inventory, not the complete original Alp
 - The mesh builder supports exposed-face culling, per-vertex light, crossed double-sided plant quads and fractional geometry for selected slabs, stairs, doors, ladders, rails, fences, cactus, pressure plates, snow layers and torches.
 - Log end-grain orientation uses legacy axis metadata.
 - The Android client also loads the classic `char.png` player skin and renders the player/held item.
+- The Android client stages the original Alpha `texture/environment/clouds.png` and `texture/gui/icons.png` resources into assets; the renderer displays a slowly drifting cloud layer and the HUD uses the icon atlas for health hearts.
 
 Rendering coverage is incomplete. Furnace front orientation, exact fence connections, door hinge/open-state geometry, signs, chests, some metadata-dependent faces and several tile entities need further source-level verification. The atlas still needs a complete per-cell visual audit. Animated fluids, particles, block-breaking progress and sound are not implemented.
 
@@ -186,7 +192,7 @@ The Android renderer now contains first-pass Alpha-inspired models and lightweig
 
 - **Reference parity:** differential comparison with original Alpha 1.2.6 seeds, chunk data, feature RNG draw counts, biome boundaries and tick behaviour.
 - **Inventory integration:** move inventory state from app preferences into the world's legacy Player NBT data and support correct save/load per world.
-- **Items and survival:** block drops, item entities, pickup, stack merging, death drops, health HUD, death and respawn.
+- **Items and survival:** full world-integrated Player NBT inventory, block drops, item entities, pickup, stack merging, death drops, damage sources, death and respawn.
 - **Crafting:** crafting grid, recipes, crafting table interactions and item transformation rules.
 - **Entities:** save/load mob state in world NBT, then complete Alpha collision, pathfinding, combat, damage, drops, breeding and source-verified spawn rules.
 - **Player environment:** complete water/lava swimming and buoyancy, ladders, knockback and environmental interactions.
