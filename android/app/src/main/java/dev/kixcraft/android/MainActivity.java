@@ -25,6 +25,7 @@ public final class MainActivity extends Activity {
     private ScaleGestureDetector scaleGestureDetector;
     private GestureDetector gestureDetector;
     private TextView fpsView;
+    private BlockInventory inventory;
 
     private float joystickForward;
     private float joystickStrafe;
@@ -131,9 +132,12 @@ public final class MainActivity extends Activity {
         actions.setGravity(Gravity.CENTER);
         actions.addView(createActionButton("BREAK",
                 () -> glSurfaceView.queueEvent(() -> renderer.breakTargetedBlock())));
-        actions.addView(createActionButton("PLACE",
-                () -> glSurfaceView.queueEvent(() -> renderer.placeTargetedBlock())));
+        actions.addView(createActionButton("PLACE", this::placeSelectedBlock));
         rightControls.addView(actions);
+
+        inventory = new BlockInventory(this, root,
+                (blockId, tile) -> glSurfaceView.queueEvent(
+                        () -> renderer.setSelectedBlock(blockId, tile)));
 
         FrameLayout.LayoutParams rightParams = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -143,6 +147,22 @@ public final class MainActivity extends Activity {
         root.addView(rightControls, rightParams);
 
         setContentView(root);
+    }
+
+    private void placeSelectedBlock() {
+        if (inventory == null || glSurfaceView == null || renderer == null) {
+            return;
+        }
+        int blockId = inventory.selectedBlockId();
+        if (blockId <= 0) {
+            return;
+        }
+        glSurfaceView.queueEvent(() -> {
+            boolean placed = renderer.placeTargetedBlock(blockId);
+            if (placed) {
+                runOnUiThread(() -> inventory.consumeSelected());
+            }
+        });
     }
 
     private FrameLayout createMovementPad() {
