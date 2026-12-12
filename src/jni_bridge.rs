@@ -12,7 +12,7 @@ use jni::JNIEnv;
 use crate::block::BlockId;
 use crate::coordinates::{BlockPos, ChunkPos, LocalBlockPos};
 use crate::lighting::{propagate_lighting, LightingMap};
-use crate::mesh::{build_chunk_mesh, BlockFace, BlockTextureMap};
+use crate::mesh::{build_chunk_mesh_with_lighting, BlockFace, BlockTextureMap};
 use crate::nbt::{Tag, TagType};
 use crate::nibble::NibbleArray;
 use crate::physics::{PlayerPhysics, PLAYER_EYE_HEIGHT};
@@ -29,6 +29,7 @@ struct WorldSession {
     center: ChunkPos,
     radius: i32,
     world: World,
+    lighting: LightingMap,
     player: PlayerPhysics,
 }
 
@@ -70,6 +71,7 @@ impl WorldSession {
             center,
             radius,
             world: World::new(),
+            lighting: BTreeMap::new(),
             player,
         };
         session.load_area(center)?;
@@ -98,6 +100,7 @@ impl WorldSession {
             }
         }
         self.center = center;
+        self.lighting = propagate_lighting(&self.world);
         Ok(())
     }
 
@@ -145,9 +148,9 @@ impl WorldSession {
             .collect();
 
         if !stale.is_empty() {
-            let lighting = propagate_lighting(&self.world);
+            self.lighting = propagate_lighting(&self.world);
             for position in stale {
-                self.save_chunk_with_lighting(position, &lighting)?;
+                self.save_chunk_with_lighting(position, &self.lighting)?;
                 self.world.remove_chunk(position);
             }
         }
@@ -155,10 +158,10 @@ impl WorldSession {
     }
 
     fn save_world(&mut self) -> Result<(), String> {
+        self.lighting = propagate_lighting(&self.world);
         let positions: Vec<_> = self.world.chunk_positions().collect();
-        let lighting = propagate_lighting(&self.world);
         for position in positions {
-            self.save_chunk_with_lighting(position, &lighting)?;
+            self.save_chunk_with_lighting(position, &self.lighting)?;
         }
 
         let updated_player_tags = player_tags(&self.player, self.metadata.player.as_ref());
@@ -635,7 +638,10 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeBuildChunkMes
             throw_java_error(&mut env, "requested chunk is not loaded");
             return std::ptr::null_mut();
         };
-        match build_chunk_mesh(position, chunk, &assets.atlas, &assets.texture_map) {
+        let lighting = session.lighting.get(&position);
+        match build_chunk_mesh_with_lighting(
+            position, chunk, &assets.atlas, &assets.texture_map, lighting,
+        ) {
             Ok(mesh) => {
                 let mut vertices = mesh.to_interleaved_f32();
                 for vertex in vertices.chunks_exact_mut(6) {
@@ -709,6 +715,104 @@ pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeGetPlayerStat
         }
     };
     make_float_array(&mut env, &state)
+}
+
+
+/// Finds the first non-air block on the player's five-block look ray and the
+/// immediately preceding air cell used as a placement target.
+fn targeted_block(session: &WorldSession) -> Option<(BlockPos, BlockPos)> {
+    let [eye_x, eye_y, eye_z] = session.player.eye_position();
+    let yaw = f64::from(session.player.yaw).to_radians();
+    let pitch = f64::from(session.player.pitch).to_radians();
+    let horizontal = pitch.cos();
+    let direction = [-yaw.sin() * horizontal, pitch.sin(), yaw.cos() * horizontal];
+    let mut previous = None;
+    let mut last_position = None;
+
+    for step in 1..=100 {
+        let distance = f64::from(step) * 0.05;
+        let position = BlockPos::new(
+            (eye_x + direction[0] * distance).floor() as i32,
+            (eye_y + direction[1] * distance).floor() as i32,
+            (eye_z + direction[2] * distance).floor() as i32,
+        );
+        if last_position == Some(position) {
+            continue;
+        }
+        last_position = Some(position);
+        let Some(block) = session.world.get_block(position) else {
+            continue;
+        };
+        if !block.is_air() && !block.is_fluid() {
+            return previous.map(|air| (position, air));
+        }
+        if block.is_air() {
+            previous = Some(position);
+        }
+    }
+    None
+}
+
+fn placement_intersects_player(session: &WorldSession, position: BlockPos) -> bool {
+    let bounds = session.player.bounding_box();
+    bounds[0] < f64::from(position.x + 1)
+        && bounds[3] > f64::from(position.x)
+        && bounds[1] < f64::from(position.y + 1)
+        && bounds[4] > f64::from(position.y)
+        && bounds[2] < f64::from(position.z + 1)
+        && bounds[5] > f64::from(position.z)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativeBreakBlock(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+) -> jboolean {
+    let mut guard = world_session()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(session) = guard.as_mut() else {
+        return JNI_FALSE;
+    };
+    let Some((target, _)) = targeted_block(session) else {
+        return JNI_FALSE;
+    };
+    if target.y <= 0 || session.world.get_block(target) == Some(BlockId::BEDROCK) {
+        return JNI_FALSE;
+    }
+    if session.world.set_block(target, BlockId::AIR).is_none() {
+        return JNI_FALSE;
+    }
+    session.world.set_metadata(target, 0);
+    session.lighting = propagate_lighting(&session.world);
+    JNI_TRUE
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_kixcraft_android_NativeWorld_nativePlaceBlock(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+) -> jboolean {
+    let mut guard = world_session()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(session) = guard.as_mut() else {
+        return JNI_FALSE;
+    };
+    let Some((_, target)) = targeted_block(session) else {
+        return JNI_FALSE;
+    };
+    if session.world.get_block(target) != Some(BlockId::AIR)
+        || placement_intersects_player(session, target)
+    {
+        return JNI_FALSE;
+    }
+    if session.world.set_block(target, BlockId::STONE).is_none() {
+        return JNI_FALSE;
+    }
+    session.world.set_metadata(target, 0);
+    session.lighting = propagate_lighting(&session.world);
+    JNI_TRUE
 }
 
 #[no_mangle]

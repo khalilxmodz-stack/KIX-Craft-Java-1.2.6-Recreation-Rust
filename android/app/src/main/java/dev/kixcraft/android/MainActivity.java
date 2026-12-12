@@ -23,6 +23,7 @@ public final class MainActivity extends Activity {
     private float previousTouchY;
     private ScaleGestureDetector scaleGestureDetector;
     private GestureDetector gestureDetector;
+    private TextView fpsView;
 
     private boolean forwardHeld;
     private boolean backwardHeld;
@@ -91,10 +92,32 @@ public final class MainActivity extends Activity {
         overlayParams.setMargins(16, 16, 16, 16);
         root.addView(overlay, overlayParams);
 
+        fpsView = new TextView(this);
+        fpsView.setText("FPS: --");
+        fpsView.setTextColor(Color.WHITE);
+        fpsView.setTextSize(13.0f);
+        fpsView.setPadding(12, 8, 12, 8);
+        fpsView.setBackgroundColor(0x990B1724);
+        FrameLayout.LayoutParams fpsParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.END);
+        fpsParams.setMargins(12, 16, 16, 12);
+        root.addView(fpsView, fpsParams);
+        renderer.setFpsView(fpsView);
+
         LinearLayout controls = new LinearLayout(this);
         controls.setGravity(Gravity.CENTER_VERTICAL);
         controls.addView(createMovementPad());
         controls.addView(createJumpButton());
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.VERTICAL);
+        actions.setGravity(Gravity.CENTER);
+        actions.addView(createActionButton("BREAK",
+                () -> glSurfaceView.queueEvent(() -> renderer.breakTargetedBlock())));
+        actions.addView(createActionButton("PLACE",
+                () -> glSurfaceView.queueEvent(() -> renderer.placeTargetedBlock())));
+        controls.addView(actions);
         FrameLayout.LayoutParams controlsParams = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -128,10 +151,10 @@ public final class MainActivity extends Activity {
         button.setText("JUMP");
         button.setAllCaps(false);
         button.setTextSize(14.0f);
-        button.setMinWidth(70);
-        button.setMinimumWidth(70);
-        button.setMinHeight(54);
-        button.setMinimumHeight(54);
+        button.setMinWidth(76);
+        button.setMinimumWidth(76);
+        button.setMinHeight(60);
+        button.setMinimumHeight(60);
         button.setOnTouchListener((view, event) -> {
             if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
                 jumpHeld = true;
@@ -151,24 +174,48 @@ public final class MainActivity extends Activity {
         button.setText(label);
         button.setAllCaps(false);
         button.setTextSize(16.0f);
-        button.setMinWidth(48);
-        button.setMinimumWidth(48);
-        button.setMinHeight(42);
-        button.setMinimumHeight(42);
+        button.setMinWidth(58);
+        button.setMinimumWidth(58);
+        button.setMinHeight(52);
+        button.setMinimumHeight(52);
         button.setPadding(4, 0, 4, 0);
         button.setOnTouchListener((view, event) -> {
             if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                view.setAlpha(0.68f);
+                view.setScaleX(0.96f);
+                view.setScaleY(0.96f);
                 onDown.run();
                 publishMovement();
                 return true;
             }
             if (event.getActionMasked() == MotionEvent.ACTION_UP
-                    || event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                    || event.getActionMasked() == MotionEvent.ACTION_CANCEL
+                    || event.getActionMasked() == MotionEvent.ACTION_POINTER_UP) {
+                view.setAlpha(1.0f);
+                view.setScaleX(1.0f);
+                view.setScaleY(1.0f);
                 onUp.run();
                 publishMovement();
                 return true;
             }
             return true;
+        });
+        return button;
+    }
+
+    private Button createActionButton(String label, Runnable action) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setAllCaps(false);
+        button.setTextSize(12.0f);
+        button.setMinWidth(76);
+        button.setMinimumWidth(76);
+        button.setMinHeight(52);
+        button.setMinimumHeight(52);
+        button.setOnClickListener(view -> {
+            view.setAlpha(0.78f);
+            view.postDelayed(() -> view.setAlpha(1.0f), 100);
+            action.run();
         });
         return button;
     }

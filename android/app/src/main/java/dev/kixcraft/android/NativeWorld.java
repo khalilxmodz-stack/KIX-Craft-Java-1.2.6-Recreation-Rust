@@ -22,6 +22,12 @@ final class NativeWorld {
     static native float[] nativeStepPlayer(
             float forward, float strafe, boolean jump, float yaw, float pitch);
 
+    /** Breaks the block currently targeted by the player's view ray. */
+    static native boolean nativeBreakBlock();
+
+    /** Places a stone block in the adjacent air cell targeted by the player's view ray. */
+    static native boolean nativePlaceBlock();
+
     /** Flushes active chunks and the legacy level.dat metadata to disk. */
     static native boolean nativeSaveWorld();
 }

@@ -10,6 +10,7 @@ use crate::block::BlockId;
 use crate::chunk::Chunk;
 use crate::coordinates::{ChunkPos, LocalBlockPos};
 use crate::texture::{TextureAtlas, TextureError, TextureRegion};
+use crate::lighting::ChunkLighting;
 use crate::{CHUNK_SIZE, WORLD_HEIGHT};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -191,6 +192,17 @@ pub fn build_chunk_mesh(
     atlas: &TextureAtlas,
     texture_map: &BlockTextureMap,
 ) -> Result<ChunkMesh, MeshError> {
+    build_chunk_mesh_with_lighting(chunk_position, chunk, atlas, texture_map, None)
+}
+
+/// Builds a chunk mesh using the current propagated Alpha light values.
+pub fn build_chunk_mesh_with_lighting(
+    chunk_position: ChunkPos,
+    chunk: &Chunk,
+    atlas: &TextureAtlas,
+    texture_map: &BlockTextureMap,
+    lighting: Option<&ChunkLighting>,
+) -> Result<ChunkMesh, MeshError> {
     let mut mesh = ChunkMesh {
         chunk_position: Some(chunk_position),
         vertices: Vec::new(),
@@ -208,10 +220,13 @@ pub fn build_chunk_mesh(
                     continue;
                 }
 
+                let light_level = lighting
+                    .map(|light| light.sky_at(local).max(light.block_at(local)))
+                    .unwrap_or(15);
                 for face in BlockFace::ALL {
                     if is_face_visible(chunk, texture_map, x, y, z, block, face) {
                         let region = atlas.tile_uv(texture_map.tile_for(block, face))?;
-                        append_face(&mut mesh, x, y, z, face, region);
+                        append_face(&mut mesh, x, y, z, face, region, light_level);
                         mesh.visible_faces += 1;
                     }
                 }
@@ -307,6 +322,7 @@ fn append_face(
     z: i32,
     face: BlockFace,
     region: TextureRegion,
+    light_level: u8,
 ) {
     let corners = face.corners(x, y, z);
     let uv = [
@@ -322,7 +338,7 @@ fn append_face(
             position: corners[corner_index],
             normal: face.normal(),
             uv: uv[corner_index],
-            shade: face.shade(),
+            shade: ((u16::from(face.shade()) * u16::from(light_level)) / 15) as u8,
         });
     }
 }

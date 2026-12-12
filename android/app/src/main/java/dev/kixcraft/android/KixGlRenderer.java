@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory;
 import android.opengl.GLES20;
 import android.opengl.GLSurfaceView;
 import android.opengl.GLUtils;
+import android.widget.TextView;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -53,6 +54,9 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
     private final Context context;
     private final String savePath;
     private final Map<Long, ChunkGpuMesh> gpuChunkMeshes = new HashMap<>();
+    private volatile TextView fpsView;
+    private long fpsWindowStartNanos;
+    private int fpsFrameCount;
 
     private volatile float moveForward;
     private volatile float moveStrafe;
@@ -82,9 +86,35 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         this.savePath = savePath;
     }
 
+    void setFpsView(TextView view) {
+        fpsView = view;
+    }
+
+    boolean breakTargetedBlock() {
+        boolean changed = NativeWorld.nativeBreakBlock();
+        if (changed) rebuildAllChunkMeshes();
+        return changed;
+    }
+
+    boolean placeTargetedBlock() {
+        boolean changed = NativeWorld.nativePlaceBlock();
+        if (changed) rebuildAllChunkMeshes();
+        return changed;
+    }
+
+    private void rebuildAllChunkMeshes() {
+        for (ChunkGpuMesh mesh : gpuChunkMeshes.values()) {
+            int[] buffer = {mesh.vertexBuffer};
+            GLES20.glDeleteBuffers(1, buffer, 0);
+        }
+        gpuChunkMeshes.clear();
+        int[] positions = NativeWorld.nativeGetChunkPositions();
+        if (positions != null) refreshChunkMeshes(positions);
+    }
+
     void onDrag(float deltaX, float deltaY) {
-        yaw = normalizeYaw(yaw + deltaX * 0.18f);
-        pitch = clamp(pitch - deltaY * 0.16f, -85.0f, 85.0f);
+        yaw = normalizeYaw(yaw + deltaX * 0.24f);
+        pitch = clamp(pitch - deltaY * 0.20f, -85.0f, 85.0f);
     }
 
     void onZoom(float scaleFactor) {
@@ -171,6 +201,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
     @Override
     public void onDrawFrame(GL10 unused) {
         long now = System.nanoTime();
+        updateFps(now);
         if (lastTickNanos == 0L) {
             lastTickNanos = now;
         }
@@ -239,6 +270,19 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         }
 
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
+    }
+
+    private void updateFps(long nowNanos) {
+        if (fpsWindowStartNanos == 0L) fpsWindowStartNanos = nowNanos;
+        fpsFrameCount++;
+        long elapsed = nowNanos - fpsWindowStartNanos;
+        if (elapsed >= 500_000_000L) {
+            int fps = Math.round(fpsFrameCount * 1_000_000_000.0f / elapsed);
+            TextView target = fpsView;
+            if (target != null) target.post(() -> target.setText("FPS: " + fps));
+            fpsFrameCount = 0;
+            fpsWindowStartNanos = nowNanos;
+        }
     }
 
     private void refreshChunkMeshes(int[] positions) {
