@@ -347,10 +347,8 @@ pub fn build_chunk_mesh_with_lighting(
                         if is_face_visible(chunk, texture_map, x, y, z, block, face) {
                             let tile = texture_map.tile_for_metadata(block, face, metadata);
                             let region = atlas.tile_uv(tile)?;
-                            let light_level = sample_light(
-                                lighting,
-                                offset_block_position(world_position, face),
-                            );
+                            let light_level =
+                                sample_light(lighting, offset_block_position(world_position, face));
                             append_face(&mut mesh, x, y, z, face, region, light_level);
                             mesh.visible_faces += 1;
                         }
@@ -361,10 +359,8 @@ pub fn build_chunk_mesh_with_lighting(
                         for face in BlockFace::ALL {
                             let tile = texture_map.tile_for_metadata(block, face, metadata);
                             let region = atlas.tile_uv(tile)?;
-                            let light_level = sample_light(
-                                lighting,
-                                offset_block_position(world_position, face),
-                            );
+                            let light_level =
+                                sample_light(lighting, offset_block_position(world_position, face));
                             append_aabb_face(&mut mesh, x, y, z, face, shape, region, light_level);
                             mesh.visible_faces += 1;
                         }
