@@ -86,21 +86,30 @@ impl WorldSession {
         let min_z = center.z.saturating_sub(self.radius);
         let max_z = center.z.saturating_add(self.radius);
 
-        // Generate the requested square as one population region. Its one-chunk
-        // staging border lets trees, lakes, ores and dungeons reach adjacent chunks.
-        let mut generated = self.generator.generate_area(center, self.radius);
+        // Load persisted chunks before population so new neighbouring features see the real
+        // world state and cannot overwrite player-built blocks with freshly generated terrain.
         for x in min_x..=max_x {
             for z in min_z..=max_z {
                 let position = ChunkPos::new(x, z);
                 if self.world.get_chunk(position).is_some() {
                     continue;
                 }
-                let chunk = match self.store.load_chunk(position).map_err(|e| e.to_string())? {
-                    Some(stored) => stored.chunk,
-                    None => generated
-                        .remove_chunk(position)
-                        .ok_or_else(|| format!("generated area is missing chunk {position:?}"))?,
-                };
+                if let Some(stored) = self.store.load_chunk(position).map_err(|e| e.to_string())? {
+                    self.world.insert_chunk(stored.chunk);
+                }
+            }
+        }
+
+        let generated =
+            self.generator
+                .generate_area_with_existing(center, self.radius, &self.world);
+        for x in min_x..=max_x {
+            for z in min_z..=max_z {
+                let position = ChunkPos::new(x, z);
+                let chunk = generated
+                    .get_chunk(position)
+                    .cloned()
+                    .ok_or_else(|| format!("generated area is missing chunk {position:?}"))?;
                 self.world.insert_chunk(chunk);
             }
         }

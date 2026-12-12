@@ -85,16 +85,31 @@ impl WorldGenerator {
     /// each population origin uses its own JavaRandom stream while writing into the shared area.
     #[must_use]
     pub fn generate_area(&self, center: ChunkPos, radius: i32) -> World {
+        self.generate_area_with_existing(center, radius, &World::new())
+    }
+
+    /// Generates an area using existing loaded chunks as authoritative terrain.
+    ///
+    /// Existing chunks are overlaid before new population features run. This preserves player
+    /// edits and lets newly generated neighbouring chunks place edge features into already
+    /// loaded chunks instead of treating those chunks as pristine terrain.
+    #[must_use]
+    pub fn generate_area_with_existing(
+        &self,
+        center: ChunkPos,
+        radius: i32,
+        existing: &World,
+    ) -> World {
         let radius = radius.clamp(0, 8);
         let context_radius = radius + 1;
+        let min_context_x = center.x.saturating_sub(context_radius);
+        let max_context_x = center.x.saturating_add(context_radius);
+        let min_context_z = center.z.saturating_sub(context_radius);
+        let max_context_z = center.z.saturating_add(context_radius);
         let mut world = World::new();
 
-        for chunk_x in
-            center.x.saturating_sub(context_radius)..=center.x.saturating_add(context_radius)
-        {
-            for chunk_z in
-                center.z.saturating_sub(context_radius)..=center.z.saturating_add(context_radius)
-            {
+        for chunk_x in min_context_x..=max_context_x {
+            for chunk_z in min_context_z..=max_context_z {
                 let position = ChunkPos::new(chunk_x, chunk_z);
                 let density = self.density_grid(position);
                 let mut chunk = self.create_density_terrain(position, &density);
@@ -104,13 +119,25 @@ impl WorldGenerator {
             }
         }
 
-        for chunk_x in
-            center.x.saturating_sub(context_radius)..=center.x.saturating_add(context_radius)
-        {
-            for chunk_z in
-                center.z.saturating_sub(context_radius)..=center.z.saturating_add(context_radius)
-            {
-                self.populate_legacy_features(ChunkPos::new(chunk_x, chunk_z), &mut world);
+        let existing_positions: Vec<_> = existing
+            .chunk_positions()
+            .filter(|position| {
+                (min_context_x..=max_context_x).contains(&position.x)
+                    && (min_context_z..=max_context_z).contains(&position.z)
+            })
+            .collect();
+        for position in &existing_positions {
+            if let Some(chunk) = existing.get_chunk(*position) {
+                world.insert_chunk(chunk.clone());
+            }
+        }
+
+        for chunk_x in min_context_x..=max_context_x {
+            for chunk_z in min_context_z..=max_context_z {
+                let position = ChunkPos::new(chunk_x, chunk_z);
+                if !existing_positions.contains(&position) {
+                    self.populate_legacy_features(position, &mut world);
+                }
             }
         }
 
@@ -1218,7 +1245,19 @@ fn place_big_tree_line(world: &mut World, from: [i32; 3], to: [i32; 3]) {
             (f64::from(from[other_axes[0]]) + f64::from(offset) * ratio_a + 0.5).floor() as i32;
         point[other_axes[1]] =
             (f64::from(from[other_axes[1]]) + f64::from(offset) * ratio_b + 0.5).floor() as i32;
-        set_global_world(world, point[0], point[1], point[2], BlockId::LOG);
+        let axis_metadata = match major_axis {
+            0 => 4,
+            2 => 8,
+            _ => 0,
+        };
+        set_global_world_with_metadata(
+            world,
+            point[0],
+            point[1],
+            point[2],
+            BlockId::LOG,
+            axis_metadata,
+        );
         offset += step;
     }
 }
@@ -1795,7 +1834,20 @@ fn block_at_world(world: &World, x: i32, y: i32, z: i32) -> BlockId {
 }
 
 fn set_global_world(world: &mut World, x: i32, y: i32, z: i32, block: BlockId) {
-    world.set_block(BlockPos::new(x, y, z), block);
+    set_global_world_with_metadata(world, x, y, z, block, 0);
+}
+
+fn set_global_world_with_metadata(
+    world: &mut World,
+    x: i32,
+    y: i32,
+    z: i32,
+    block: BlockId,
+    metadata: u8,
+) {
+    let position = BlockPos::new(x, y, z);
+    world.set_block(position, block);
+    world.set_metadata(position, metadata);
 }
 
 #[cfg(test)]
@@ -1872,6 +1924,32 @@ mod tests {
                 .any(|block| block == BlockId::LEAVES.raw()),
             "large tree should place leaf blocks"
         );
+    }
+
+    #[test]
+    fn generation_overlay_preserves_existing_player_blocks() {
+        let mut existing = World::new();
+        let position = ChunkPos::new(0, 0);
+        let marker = BlockPos::new(3, 70, 5);
+        existing.ensure_chunk(position);
+        existing.set_block(marker, BlockId::DIAMOND_BLOCK);
+
+        let generated =
+            WorldGenerator::new(777).generate_area_with_existing(position, 0, &existing);
+        assert_eq!(
+            generated.get_block(marker),
+            Some(BlockId::DIAMOND_BLOCK),
+            "existing world data must override newly sampled terrain"
+        );
+    }
+
+    #[test]
+    fn large_tree_branch_logs_store_their_axis_metadata() {
+        let mut world = World::new();
+        world.insert_chunk(Chunk::new(ChunkPos::new(0, 0)));
+        super::place_big_tree_line(&mut world, [3, 70, 4], [8, 70, 4]);
+        assert_eq!(world.get_block(BlockPos::new(5, 70, 4)), Some(BlockId::LOG));
+        assert_eq!(world.get_metadata(BlockPos::new(5, 70, 4)), Some(4));
     }
 
     #[test]
