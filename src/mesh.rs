@@ -266,9 +266,7 @@ pub fn build_chunk_mesh_with_lighting(
                         for face in BlockFace::ALL {
                             let tile = texture_map.tile_for_metadata(block, face, metadata);
                             let region = atlas.tile_uv(tile)?;
-                            append_aabb_face(
-                                &mut mesh, x, y, z, face, shape, region, light_level,
-                            );
+                            append_aabb_face(&mut mesh, x, y, z, face, shape, region, light_level);
                             mesh.visible_faces += 1;
                         }
                     }
@@ -465,22 +463,13 @@ fn render_boxes(block: BlockId, metadata: u8) -> Vec<BlockAabb> {
         BlockId::LADDER => {
             let thickness = 2.0 / 16.0;
             match metadata & 3 {
-                2 => vec![BlockAabb::new(
-                    [0.0, 0.0, 1.0 - thickness],
-                    [1.0, 1.0, 1.0],
-                )],
+                2 => vec![BlockAabb::new([0.0, 0.0, 1.0 - thickness], [1.0, 1.0, 1.0])],
                 3 => vec![BlockAabb::new([0.0, 0.0, 0.0], [1.0, 1.0, thickness])],
-                4 => vec![BlockAabb::new(
-                    [1.0 - thickness, 0.0, 0.0],
-                    [1.0, 1.0, 1.0],
-                )],
+                4 => vec![BlockAabb::new([1.0 - thickness, 0.0, 0.0], [1.0, 1.0, 1.0])],
                 _ => vec![BlockAabb::new([0.0, 0.0, 0.0], [thickness, 1.0, 1.0])],
             }
         }
-        BlockId::RAIL => vec![BlockAabb::new(
-            [0.0, 0.0, 0.0],
-            [1.0, 1.0 / 16.0, 1.0],
-        )],
+        BlockId::RAIL => vec![BlockAabb::new([0.0, 0.0, 0.0], [1.0, 1.0 / 16.0, 1.0])],
         BlockId::FENCE => vec![
             BlockAabb::new(
                 [6.0 / 16.0, 0.0, 6.0 / 16.0],
@@ -638,11 +627,26 @@ mod tests {
     #[test]
     fn log_metadata_rotates_end_grain_to_the_matching_axis() {
         let textures = BlockTextureMap::new(0);
-        assert_eq!(textures.tile_for_metadata(BlockId::LOG, BlockFace::Top, 0), 21);
-        assert_eq!(textures.tile_for_metadata(BlockId::LOG, BlockFace::East, 4), 21);
-        assert_eq!(textures.tile_for_metadata(BlockId::LOG, BlockFace::North, 4), 20);
-        assert_eq!(textures.tile_for_metadata(BlockId::LOG, BlockFace::South, 8), 21);
-        assert_eq!(textures.tile_for_metadata(BlockId::LOG, BlockFace::Top, 8), 20);
+        assert_eq!(
+            textures.tile_for_metadata(BlockId::LOG, BlockFace::Top, 0),
+            21
+        );
+        assert_eq!(
+            textures.tile_for_metadata(BlockId::LOG, BlockFace::East, 4),
+            21
+        );
+        assert_eq!(
+            textures.tile_for_metadata(BlockId::LOG, BlockFace::North, 4),
+            20
+        );
+        assert_eq!(
+            textures.tile_for_metadata(BlockId::LOG, BlockFace::South, 8),
+            21
+        );
+        assert_eq!(
+            textures.tile_for_metadata(BlockId::LOG, BlockFace::Top, 8),
+            20
+        );
     }
 
     #[test]
@@ -656,7 +660,10 @@ mod tests {
             .expect("plant model builds");
         assert_eq!(mesh.vertex_count(), 24);
         assert_eq!(mesh.visible_faces, 4);
-        assert!(mesh.vertices.iter().any(|vertex| vertex.position[1] == 30.9));
+        assert!(mesh
+            .vertices
+            .iter()
+            .any(|vertex| vertex.position[1] == 30.9));
     }
 
     #[test]
@@ -668,7 +675,10 @@ mod tests {
         chunk.set_block(LocalBlockPos::new(1, 20, 1).unwrap(), BlockId::SLAB);
         let mesh = build_chunk_mesh(ChunkPos::new(0, 0), &chunk, &atlas, &textures)
             .expect("slab model builds");
-        assert!(mesh.vertices.iter().all(|vertex| vertex.position[1] <= 20.5));
+        assert!(mesh
+            .vertices
+            .iter()
+            .all(|vertex| vertex.position[1] <= 20.5));
     }
 
     #[test]
