@@ -26,11 +26,11 @@ import javax.microedition.khronos.opengles.GL10;
 
 final class KixGlRenderer implements GLSurfaceView.Renderer {
     private static final int CHUNK_SIZE = 16;
-    private static final int CHUNK_RADIUS = 1;
+    private static final int CHUNK_RADIUS = 2;
     private static final int FLOATS_PER_VERTEX = 9;
     private static final int STRIDE_BYTES = FLOATS_PER_VERTEX * 4;
-    private static final float FOG_START = 22.0f;
-    private static final float FOG_END = 44.0f;
+    private static final float FOG_START = 34.0f;
+    private static final float FOG_END = 62.0f;
     private static final long WORLD_SEED = 0x4B49584352414654L;
 
     private static final String VERTEX_SHADER =
@@ -144,8 +144,8 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         return markChunkMeshesDirty(NativeWorld.nativeBreakBlock());
     }
 
-    boolean placeTargetedBlock() {
-        return markChunkMeshesDirty(NativeWorld.nativePlaceBlock());
+    boolean placeTargetedBlock(int blockId) {
+        return markChunkMeshesDirty(NativeWorld.nativePlaceBlock(blockId));
     }
 
     private boolean markChunkMeshesDirty(int[] positions) {
