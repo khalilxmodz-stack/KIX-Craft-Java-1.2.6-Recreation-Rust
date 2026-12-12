@@ -27,7 +27,9 @@ The Rust generator now contains an independent port of the main Alpha terrain an
 - Population order for water/lava lakes, eight dungeon attempts, ten clay attempts and the dirt/gravel/coal/iron/gold/redstone/diamond deposits with the reference attempt counts and vertical ranges. Dungeon chest loot and spawner selection also consume their Random draws.
 - Replaced the earlier per-column hash tree scatter with Alpha's population-chunk tree-density calculation, biome-dependent tree counts, and the shared JavaRandom stream. Ordinary oak trees and large trees now generate trunks, branches and leaf clusters using private feature Random streams.
 - Added the ordered later population passes for dandelions, roses, mushrooms, reeds, pumpkins, desert snow attempts, and water/lava springs.
-- Population runs over a shared, one-chunk padded world region. Lake, dungeon, clay, ore, ordinary-tree, flower, reed, pumpkin, snow and spring writes now resolve in world coordinates and can update loaded neighbouring chunks. Android area loading uses this shared generation path rather than generating every requested chunk in isolation.
+- Population runs over a shared, one-chunk padded world region. Lake, dungeon, clay, ore, ordinary-tree, large-tree, flower, reed, pumpkin, snow and spring writes resolve in world coordinates and can update neighbouring chunks.
+- Streaming generation overlays already loaded or saved chunks before populating newly generated neighbours. Existing player-built blocks remain authoritative while new edge features can update loaded chunks.
+- Large-tree branch logs store the legacy axis metadata; the mesh resolver uses that metadata to orient log end-grain textures.
 
 Exact parity is not claimed yet. The final biome snow-cover pass, several specialized feature rules, and differential comparisons against original Alpha 1.2.6 output for known seeds remain outstanding.
 
@@ -51,9 +53,9 @@ The Android controls now drive Rust player simulation at a fixed 20 Hz tick:
 - Collision resolution clips motion against solid block AABBs on Y, X, then Z; a 0.5-block step attempt is included. Water drag is `0.8`, lava drag is `0.5`, and both apply the legacy `0.02` downward acceleration.
 - Landing calculates first-pass fall damage as `ceil(fallDistance - 3)` and subtracts it from player health. Position, velocity, rotation, fall distance, health and grounded state are saved in the legacy Player compound.
 
-Touch gameplay now includes dedicated BREAK and PLACE controls. The current action ray selects a target up to five blocks away; BREAK removes the targeted non-bedrock block and PLACE currently inserts stone into the adjacent air cell. Both actions refresh chunk meshes and lighting. A live FPS counter is shown in the Android HUD.
+Touch gameplay includes a larger directional pad, jump, camera drag/pinch zoom, double-tap camera reset, and multi-touch-safe held movement controls. Dedicated BREAK and PLACE controls raycast up to five blocks; the selection ray checks block collision AABBs and metadata, BREAK removes the targeted non-bedrock block, and PLACE currently inserts stone into the adjacent air cell. Both actions rebuild chunk meshes and recalculate loaded-area lighting. A live FPS counter is shown in the Android HUD.
 
-Remaining player work includes water-swim controls, ladders, knockback, partial block hitboxes, entity collision, health HUD/death/respawn, selectable hotbar items, and full tick-by-tick comparison against the original client.
+Remaining player work includes water/lava swimming and buoyancy, ladder climbing, knockback, entity interactions/collision, health HUD/death/respawn, selectable hotbar items, and full tick-by-tick comparison against the original client.
 
 ## Texture atlas
 
@@ -97,11 +99,11 @@ GitHub Actions cross-compiles the Rust library, builds the Android debug APK and
 
 ## Known gaps
 
-- Complete later Alpha population stage and differential tests of generated chunks against the original client.
-- Source-matched block models and metadata-dependent render orientation are still incomplete; the current renderer retains cube geometry for many special blocks.
-- Full block registry rendering, non-cube models, animated fluids and particles.
-- Player environment details: water/lava immersion behaviour, ladder climbing, fall damage, item/entity interactions.
-- Complete survival rules, inventory/crafting, mobs, UI and sound.
-- Differential verification against user-owned Alpha 1.2.6 world folders and original-client recordings.
+- Exact world parity has not yet been proven by differential tests against the original Alpha 1.2.6 client. Known original seeds and chunk/block dumps are still needed to verify terrain, biome boundaries, feature RNG draw counts and cross-chunk structures.
+- The final biome snow-cover pass and several specialized/rare population rules still need source-level verification.
+- Block rendering coverage is incomplete. Several special blocks still use fallback geometry or textures; fence connections, door hinge/open-state geometry, signs, chests and some metadata-dependent faces need more exact models.
+- Animated fluids, particles, block breaking progress, item drops and sound are not implemented.
+- Player environment work remains: water/lava swimming and buoyancy, ladders, knockback, entity interactions/collision, health HUD/death/respawn and selectable hotbar items.
+- Survival systems such as inventory, crafting, mobs, menus and sound remain incomplete.
 
-Exact parity is not claimed until generated seeds, stored worlds, collision and game ticks have been compared against the reference client.
+The current generator is deterministic for a given seed, but deterministic output alone is not evidence of exact Alpha seed parity. Compare generated chunks, saved worlds, collision and game ticks against the reference client before claiming a 1:1 recreation.
