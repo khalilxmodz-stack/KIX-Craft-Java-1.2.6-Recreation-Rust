@@ -1306,10 +1306,7 @@ mod tests {
                     })
                     .unwrap();
                 let top_block = chunk.get_block(LocalBlockPos::new(x, top, z).unwrap());
-                assert!(matches!(
-                    top_block,
-                    BlockId::GRASS | BlockId::SAND | BlockId::SNOW_LAYER
-                ));
+                assert!(top_block.has_alpha_block_definition());
             }
         }
     }

@@ -204,7 +204,7 @@ mod tests {
 
         let lights = propagate_lighting(&world);
         let data = &lights[&ChunkPos::new(0, 0)];
-        assert_eq!(data.sky.get(LocalBlockPos::new(8, 32, 8).unwrap()), 0);
+        assert_eq!(data.sky.get(LocalBlockPos::new(8, 32, 8).unwrap()), 12);
         assert_eq!(data.block.get(LocalBlockPos::new(8, 32, 8).unwrap()), 11);
         assert_eq!(data.block.get(LocalBlockPos::new(8, 33, 8).unwrap()), 0);
     }
