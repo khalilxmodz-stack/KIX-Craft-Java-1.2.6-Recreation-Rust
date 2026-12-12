@@ -29,6 +29,8 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
     private static final int CHUNK_RADIUS = 1;
     private static final int FLOATS_PER_VERTEX = 9;
     private static final int STRIDE_BYTES = FLOATS_PER_VERTEX * 4;
+    private static final float FOG_START = 22.0f;
+    private static final float FOG_END = 44.0f;
     private static final long WORLD_SEED = 0x4B49584352414654L;
 
     private static final String VERTEX_SHADER =
@@ -40,22 +42,34 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
                     + "varying vec2 vUv;\n"
                     + "varying float vShade;\n"
                     + "varying vec3 vTint;\n"
+                    + "varying vec3 vWorldPosition;\n"
                     + "void main() {\n"
                     + "  gl_Position = uMvp * vec4(aPosition, 1.0);\n"
                     + "  vUv = aUv;\n"
                     + "  vShade = aShade;\n"
                     + "  vTint = aTint;\n"
+                    + "  vWorldPosition = aPosition;\n"
                     + "}\n";
 
     private static final String FRAGMENT_SHADER =
             "precision mediump float;\n"
                     + "uniform sampler2D uTexture;\n"
+                    + "uniform vec3 uFogColor;\n"
+                    + "uniform vec3 uCameraPosition;\n"
+                    + "uniform float uFogStart;\n"
+                    + "uniform float uFogEnd;\n"
                     + "varying vec2 vUv;\n"
                     + "varying float vShade;\n"
                     + "varying vec3 vTint;\n"
+                    + "varying vec3 vWorldPosition;\n"
                     + "void main() {\n"
                     + "  vec4 texel = texture2D(uTexture, vUv);\n"
-                    + "  gl_FragColor = vec4(texel.rgb * vShade * vTint, texel.a);\n"
+                    + "  if (texel.a < 0.05) discard;\n"
+                    + "  vec3 surfaceColor = texel.rgb * vShade * vTint;\n"
+                    + "  float distanceToCamera = distance(vWorldPosition, uCameraPosition);\n"
+                    + "  float fogAmount = clamp((distanceToCamera - uFogStart) / (uFogEnd - uFogStart), 0.0, 1.0);\n"
+                    + "  vec3 finalColor = mix(surfaceColor, uFogColor, fogAmount);\n"
+                    + "  gl_FragColor = vec4(finalColor, texel.a);\n"
                     + "}\n";
 
     private final Context context;
@@ -70,7 +84,15 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         thread.setPriority(Thread.NORM_PRIORITY - 1);
         return thread;
     });
+    private final ExecutorService streamExecutor = Executors.newSingleThreadExecutor(task -> {
+        Thread thread = new Thread(task, "KixCraft-WorldStreamer");
+        thread.setPriority(Thread.MIN_PRIORITY);
+        return thread;
+    });
     private volatile MeshBuildResult completedMesh;
+    private volatile StreamBuildResult completedWorldStream;
+    private boolean streamInFlight;
+    private long nextStreamRetryNanos;
     private boolean meshBuildInFlight;
     private int meshGeneration;
     private volatile TextView fpsView;
@@ -94,6 +116,10 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
     private int tintLocation;
     private int mvpLocation;
     private int samplerLocation;
+    private int fogColorLocation;
+    private int cameraPositionLocation;
+    private int fogStartLocation;
+    private int fogEndLocation;
     private float[] projection = identity();
     private float yaw;
     private float pitch;
@@ -112,6 +138,7 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
 
     void shutdown() {
         meshExecutor.shutdownNow();
+        streamExecutor.shutdownNow();
     }
 
     boolean breakTargetedBlock() {
@@ -208,6 +235,10 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         tintLocation = GLES20.glGetAttribLocation(program, "aTint");
         mvpLocation = GLES20.glGetUniformLocation(program, "uMvp");
         samplerLocation = GLES20.glGetUniformLocation(program, "uTexture");
+        fogColorLocation = GLES20.glGetUniformLocation(program, "uFogColor");
+        cameraPositionLocation = GLES20.glGetUniformLocation(program, "uCameraPosition");
+        fogStartLocation = GLES20.glGetUniformLocation(program, "uFogStart");
+        fogEndLocation = GLES20.glGetUniformLocation(program, "uFogEnd");
 
         textureId = loadAtlasTexture();
         gpuChunkMeshes.clear();
@@ -260,16 +291,8 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
             tickAccumulator -= 0.05;
         }
 
-        int chunkX = (int) Math.floor(playerState[0] / CHUNK_SIZE);
-        int chunkZ = (int) Math.floor(playerState[2] / CHUNK_SIZE);
-        if (chunkX != currentChunkX || chunkZ != currentChunkZ) {
-            currentChunkX = chunkX;
-            currentChunkZ = chunkZ;
-            int[] positions = NativeWorld.nativeGetChunkPositions();
-            if (positions != null) {
-                refreshChunkMeshes(positions);
-            }
-        }
+        processCompletedWorldStream();
+        requestWorldStreamBeforeLeavingLoadedWindow();
 
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
         uploadCompletedChunkMesh();
@@ -299,6 +322,10 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId);
         GLES20.glUniform1i(samplerLocation, 0);
+        GLES20.glUniform3f(fogColorLocation, 0.50f, 0.70f, 0.91f);
+        GLES20.glUniform3f(cameraPositionLocation, cameraX, cameraY, cameraZ);
+        GLES20.glUniform1f(fogStartLocation, FOG_START);
+        GLES20.glUniform1f(fogEndLocation, FOG_END);
 
         for (ChunkGpuMesh chunk : gpuChunkMeshes.values()) {
             if (!chunkIntersectsFrustum(frustumPlanes, chunk)) {
@@ -321,6 +348,119 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
         }
 
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
+    }
+
+    private void requestWorldStreamBeforeLeavingLoadedWindow() {
+        if (streamInFlight || System.nanoTime() < nextStreamRetryNanos
+                || currentChunkX == Integer.MIN_VALUE || currentChunkZ == Integer.MIN_VALUE) {
+            return;
+        }
+
+        int blockX = (int) Math.floor(playerState[0]);
+        int blockZ = (int) Math.floor(playerState[2]);
+        int playerChunkX = Math.floorDiv(blockX, CHUNK_SIZE);
+        int playerChunkZ = Math.floorDiv(blockZ, CHUNK_SIZE);
+        int localX = Math.floorMod(blockX, CHUNK_SIZE);
+        int localZ = Math.floorMod(blockZ, CHUNK_SIZE);
+
+        int targetCenterX = currentChunkX;
+        int targetCenterZ = currentChunkZ;
+
+        // The neighbouring chunk is already in the current 3x3 window. Shift the window
+        // only when the player reaches its outer chunk and approaches the far edge, giving
+        // the background generator several blocks of lead time before new terrain is needed.
+        if (playerChunkX >= currentChunkX + CHUNK_RADIUS && localX >= 12) {
+            targetCenterX = currentChunkX + 1;
+        } else if (playerChunkX <= currentChunkX - CHUNK_RADIUS && localX <= 3) {
+            targetCenterX = currentChunkX - 1;
+        } else if (playerChunkX > currentChunkX + CHUNK_RADIUS) {
+            targetCenterX = playerChunkX;
+        } else if (playerChunkX < currentChunkX - CHUNK_RADIUS) {
+            targetCenterX = playerChunkX;
+        }
+
+        if (playerChunkZ >= currentChunkZ + CHUNK_RADIUS && localZ >= 12) {
+            targetCenterZ = currentChunkZ + 1;
+        } else if (playerChunkZ <= currentChunkZ - CHUNK_RADIUS && localZ <= 3) {
+            targetCenterZ = currentChunkZ - 1;
+        } else if (playerChunkZ > currentChunkZ + CHUNK_RADIUS) {
+            targetCenterZ = playerChunkZ;
+        } else if (playerChunkZ < currentChunkZ - CHUNK_RADIUS) {
+            targetCenterZ = playerChunkZ;
+        }
+
+        if (targetCenterX == currentChunkX && targetCenterZ == currentChunkZ) {
+            return;
+        }
+
+        streamInFlight = true;
+        final int requestX = targetCenterX;
+        final int requestZ = targetCenterZ;
+        streamExecutor.execute(() -> {
+            try {
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+                int[] positions = NativeWorld.nativeStreamWorld(requestX, requestZ);
+                completedWorldStream = new StreamBuildResult(positions, null);
+            } catch (RuntimeException exception) {
+                completedWorldStream = new StreamBuildResult(null, exception);
+            }
+        });
+    }
+
+    private void processCompletedWorldStream() {
+        StreamBuildResult result = completedWorldStream;
+        if (result == null) {
+            return;
+        }
+        completedWorldStream = null;
+        streamInFlight = false;
+
+        if (result.failure != null) {
+            android.util.Log.e("KIX-Craft", "Background world streaming failed", result.failure);
+            nextStreamRetryNanos = System.nanoTime() + 1_000_000_000L;
+            return;
+        }
+        int[] packed = result.positions;
+        if (packed == null || packed.length < 2 || (packed.length - 2) % 2 != 0) {
+            android.util.Log.e("KIX-Craft", "Rust returned an invalid streamed chunk list");
+            nextStreamRetryNanos = System.nanoTime() + 1_000_000_000L;
+            return;
+        }
+
+        int committedCenterX = packed[0];
+        int committedCenterZ = packed[1];
+        if (committedCenterX == currentChunkX && committedCenterZ == currentChunkZ) {
+            // The Rust worker discarded a stale preparation because the player or world
+            // changed while it was generating. The next frame can request the latest window.
+            return;
+        }
+
+        currentChunkX = committedCenterX;
+        currentChunkZ = committedCenterZ;
+        int[] positions = new int[packed.length - 2];
+        System.arraycopy(packed, 2, positions, 0, positions.length);
+        refreshChunkMeshes(positions);
+        markLoadedChunkMeshesDirty();
+    }
+
+    private void markLoadedChunkMeshesDirty() {
+        // New chunks change skylight around the window border. Rebuild old visible meshes in
+        // the background while keeping their previous GPU buffers on screen until replacements
+        // are ready. The loops prioritize chunks nearest the new center.
+        for (int radius = 0; radius <= CHUNK_RADIUS; radius++) {
+            for (int dx = -radius; dx <= radius; dx++) {
+                for (int dz = -radius; dz <= radius; dz++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dz)) != radius) {
+                        continue;
+                    }
+                    long key = chunkKey(currentChunkX + dx, currentChunkZ + dz);
+                    if (activeChunkKeys.contains(key)) {
+                        chunkRevisions.put(key, chunkRevisions.getOrDefault(key, 0) + 1);
+                        queueChunkMesh(key);
+                    }
+                }
+            }
+        }
     }
 
     private void updateFps(long nowNanos) {
@@ -680,6 +820,16 @@ final class KixGlRenderer implements GLSurfaceView.Renderer {
                 0, 0, 1, 0,
                 0, 0, 0, 1
         };
+    }
+
+    private static final class StreamBuildResult {
+        final int[] positions;
+        final RuntimeException failure;
+
+        StreamBuildResult(int[] positions, RuntimeException failure) {
+            this.positions = positions;
+            this.failure = failure;
+        }
     }
 
     private static final class MeshBuildResult {
