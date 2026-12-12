@@ -806,9 +806,7 @@ fn targeted_block(session: &WorldSession) -> Option<(BlockPos, BlockPos)> {
                 point[2] - f64::from(candidate.z),
             ];
             let intersects = shapes.iter().any(|shape| {
-                (0..3).all(|axis| {
-                    local[axis] >= shape.min[axis] && local[axis] <= shape.max[axis]
-                })
+                (0..3).all(|axis| local[axis] >= shape.min[axis] && local[axis] <= shape.max[axis])
             });
             if intersects {
                 return previous_air.map(|air| (candidate, air));
