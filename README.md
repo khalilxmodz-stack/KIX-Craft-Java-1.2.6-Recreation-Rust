@@ -174,3 +174,14 @@ GitHub Actions runs Rust formatting, tests, Clippy and Android target checks, th
 KIX Craft is an independent implementation targeting Minecraft Java Alpha v1.2.6. It is not an official Mojang/Microsoft product and does not currently claim complete 1:1 compatibility.
 
 The project should only claim exact parity after reproducible comparisons against the original client for world generation, saved-world round trips, block metadata/rendering, collision and game-tick behaviour.
+
+## Recent gameplay updates
+
+The Android client now includes a small dropped-block item entity loop:
+- Blocks can be thrown forward from the selected hotbar slot and appear as spinning, textured 3D cubes.
+- Dropped items use gravity, a short bounce, drag and a 40-tick pickup delay, then merge into an existing stack or an empty inventory slot.
+- Block edits schedule an urgent chunk mesh rebuild using the last coherent light snapshot; propagated lighting is refreshed separately on a worker.
+- The active streaming window is now 7×7 chunks, with a longer fog range.
+- Side-face atlas UVs are oriented per face, with a regression test for upright vertical textures.
+
+These are new gameplay foundations and still require in-device playtesting against Alpha 1.2.6 for visual and tick-level parity.
