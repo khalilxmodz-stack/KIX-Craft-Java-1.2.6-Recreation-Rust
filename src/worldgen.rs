@@ -1273,6 +1273,7 @@ fn hash(seed: i64, x: i64, z: i64) -> u64 {
 mod tests {
     use super::WorldGenerator;
     use crate::block::BlockId;
+    use crate::chunk::Chunk;
     use crate::coordinates::{ChunkPos, LocalBlockPos};
 
     #[test]

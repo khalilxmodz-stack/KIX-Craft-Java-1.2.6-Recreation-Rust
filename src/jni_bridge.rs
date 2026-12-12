@@ -739,6 +739,7 @@ mod player_tag_tests {
     use crate::nbt::Tag;
     use crate::physics::PlayerPhysics;
     use crate::storage::StoredChunk;
+    use crate::worldgen::WorldGenerator;
     use std::collections::BTreeMap;
 
     #[test]
