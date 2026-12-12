@@ -26,10 +26,8 @@ public final class MainActivity extends Activity {
     private GestureDetector gestureDetector;
     private TextView fpsView;
 
-    private boolean forwardHeld;
-    private boolean backwardHeld;
-    private boolean leftHeld;
-    private boolean rightHeld;
+    private float joystickForward;
+    private float joystickStrafe;
     private boolean jumpHeld;
 
     @Override
@@ -147,22 +145,81 @@ public final class MainActivity extends Activity {
         setContentView(root);
     }
 
-    private LinearLayout createMovementPad() {
-        LinearLayout pad = new LinearLayout(this);
-        pad.setOrientation(LinearLayout.VERTICAL);
-        pad.setGravity(Gravity.CENTER);
-        pad.setBackground(roundedBackground(0x66203344, 0x887F9BAD));
-        pad.setPadding(dp(5), dp(5), dp(5), dp(5));
+    private FrameLayout createMovementPad() {
+        FrameLayout pad = new FrameLayout(this);
+        GradientDrawable base = new GradientDrawable();
+        base.setShape(GradientDrawable.OVAL);
+        base.setColor(0x77304455);
+        base.setStroke(dp(2), 0xAAE3F4FF);
+        pad.setBackground(base);
 
-        LinearLayout middle = new LinearLayout(this);
-        middle.setOrientation(LinearLayout.HORIZONTAL);
-        middle.addView(createHoldButton("←", () -> leftHeld = true, () -> leftHeld = false));
-        middle.addView(createHoldButton("→", () -> rightHeld = true, () -> rightHeld = false));
+        int size = dp(154);
+        pad.setLayoutParams(new FrameLayout.LayoutParams(size, size));
 
-        pad.addView(createHoldButton("↑", () -> forwardHeld = true, () -> forwardHeld = false));
-        pad.addView(middle);
-        pad.addView(createHoldButton("↓", () -> backwardHeld = true, () -> backwardHeld = false));
+        View knob = new View(this);
+        GradientDrawable knobBackground = new GradientDrawable();
+        knobBackground.setShape(GradientDrawable.OVAL);
+        knobBackground.setColor(0xEE2E9BC4);
+        knobBackground.setStroke(dp(2), 0xFFE4F8FF);
+        knob.setBackground(knobBackground);
+        FrameLayout.LayoutParams knobParams = new FrameLayout.LayoutParams(
+                dp(58), dp(58), Gravity.CENTER);
+        pad.addView(knob, knobParams);
+
+        final int[] activePointerId = {-1};
+        pad.setOnTouchListener((view, event) -> {
+            int action = event.getActionMasked();
+            int actionIndex = event.getActionIndex();
+
+            if (action == MotionEvent.ACTION_DOWN) {
+                activePointerId[0] = event.getPointerId(0);
+                updateJoystick(pad, knob, event, 0);
+            } else if (action == MotionEvent.ACTION_MOVE && activePointerId[0] != -1) {
+                int pointerIndex = event.findPointerIndex(activePointerId[0]);
+                if (pointerIndex >= 0) {
+                    updateJoystick(pad, knob, event, pointerIndex);
+                }
+            } else if (action == MotionEvent.ACTION_POINTER_UP
+                    && event.getPointerId(actionIndex) == activePointerId[0]) {
+                resetJoystick(knob);
+                activePointerId[0] = -1;
+            } else if (action == MotionEvent.ACTION_UP
+                    || action == MotionEvent.ACTION_CANCEL) {
+                resetJoystick(knob);
+                activePointerId[0] = -1;
+            }
+            return true;
+        });
         return pad;
+    }
+
+    private void updateJoystick(
+            FrameLayout pad, View knob, MotionEvent event, int pointerIndex) {
+        float centerX = pad.getWidth() * 0.5f;
+        float centerY = pad.getHeight() * 0.5f;
+        float radius = Math.max(dp(1), (Math.min(pad.getWidth(), pad.getHeight()) - dp(58)) * 0.5f);
+        float dx = event.getX(pointerIndex) - centerX;
+        float dy = event.getY(pointerIndex) - centerY;
+        float length = (float) Math.sqrt(dx * dx + dy * dy);
+        if (length > radius) {
+            float scale = radius / length;
+            dx *= scale;
+            dy *= scale;
+        }
+
+        knob.setTranslationX(dx);
+        knob.setTranslationY(dy);
+        joystickStrafe = Math.max(-1.0f, Math.min(1.0f, dx / radius));
+        joystickForward = Math.max(-1.0f, Math.min(1.0f, -dy / radius));
+        publishMovement();
+    }
+
+    private void resetJoystick(View knob) {
+        knob.setTranslationX(0.0f);
+        knob.setTranslationY(0.0f);
+        joystickForward = 0.0f;
+        joystickStrafe = 0.0f;
+        publishMovement();
     }
 
     private Button createJumpButton() {
@@ -302,8 +359,8 @@ public final class MainActivity extends Activity {
     }
 
     private void publishMovement() {
-        float forward = (forwardHeld ? 1.0f : 0.0f) - (backwardHeld ? 1.0f : 0.0f);
-        float strafe = (rightHeld ? 1.0f : 0.0f) - (leftHeld ? 1.0f : 0.0f);
+        final float forward = joystickForward;
+        final float strafe = joystickStrafe;
         final boolean jump = jumpHeld;
         if (glSurfaceView != null && renderer != null) {
             glSurfaceView.queueEvent(() -> renderer.setMovementInput(forward, strafe, jump));
@@ -346,10 +403,8 @@ public final class MainActivity extends Activity {
     @Override
     protected void onPause() {
         if (glSurfaceView != null) {
-            forwardHeld = false;
-            backwardHeld = false;
-            leftHeld = false;
-            rightHeld = false;
+            joystickForward = 0.0f;
+            joystickStrafe = 0.0f;
             jumpHeld = false;
             publishMovement();
             NativeWorld.nativeSaveWorld();
